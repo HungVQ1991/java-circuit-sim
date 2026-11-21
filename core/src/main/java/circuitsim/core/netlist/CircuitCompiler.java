@@ -238,3 +238,93 @@ public final class CircuitCompiler {
                             loopSet[find(loopSet, out)] = find(loopSet, 0);
                         }
                     }
+                    continue;
+                }
+                if (!def.sourceLike()) continue;
+                int a = analogNode[con.netOf(c.id(), 0)], b = analogNode[con.netOf(c.id(), 1)];
+                if (a == b) {
+                    problems.add(Problem.error(c.id() + " is shorted: both of its pins are connected together.",
+                            "Remove the wire that joins its two pins.", List.of(c.id())));
+                } else if (find(loopSet, a) == find(loopSet, b)) {
+                    problems.add(Problem.error(c.id() + " forms a loop with other voltage sources or current probes.",
+                            "Two ideal voltage sources cannot be wired in parallel; add a resistor in series.", List.of(c.id())));
+                } else {
+                    loopSet[find(loopSet, a)] = find(loopSet, b);
+                }
+            }
+
+            int[] dcSet = new int[analogCount + 1];
+            for (int i = 0; i < dcSet.length; i++) dcSet[i] = i;
+            for (Component c : parts) {
+                PartDef def = Parts.get(c.type());
+                for (int[] group : def.dcPaths()) {
+                    int first = -2;
+                    for (int pin : group) {
+                        int node = pin < 0 ? 0 : analogNode[con.netOf(c.id(), pin)];
+                        if (node < 0) continue;
+                        if (first == -2) first = node;
+                        else dcSet[find(dcSet, node)] = find(dcSet, first);
+                    }
+                }
+            }
+            if (anyGround) {
+                for (int net = 0; net < n; net++) {
+                    int node = analogNode[net];
+                    if (node > 0 && find(dcSet, node) != find(dcSet, 0) && con.pinsOf(net).size() > 1) {
+                        problems.add(Problem.warning("Node " + nodeName(node) + " is floating: it has no DC path to ground.",
+                                "It connects only through capacitors, current sources or op-amp inputs. Add a resistor to ground.",
+                                List.copyOf(netParts.get(net))));
+                    }
+                }
+            }
+            return problems;
+        }
+
+        private static int find(int[] set, int i) {
+            while (set[i] != i) i = set[i] = set[set[i]];
+            return i;
+        }
+
+        private static String nodeName(int node) { return "N" + node; }
+
+        CompiledCircuit build(List<Problem> problems) {
+            List<AnalogElement> analog = new ArrayList<>();
+            List<DigitalElement> digital = new ArrayList<>();
+            Map<String, Binding> bindings = new LinkedHashMap<>();
+
+            for (Component c : parts) {
+                PartDef def = Parts.get(c.type());
+                BuildContext ctx = new PropertyReader(def, c) {
+                    @Override public int node(int pin) { return Math.max(0, analogNode[con.netOf(c.id(), pin)]); }
+
+                    @Override public int net(int pin) { return digitalNet[con.netOf(c.id(), pin)]; }
+
+                    @Override public void add(AnalogElement e) { analog.add(e); }
+
+                    @Override public void add(DigitalElement e) { digital.add(e); }
+                };
+                try {
+                    bindings.put(c.id(), def.builder().build(ctx));
+                } catch (IllegalArgumentException e) {
+                    problems.add(Problem.error(c.id() + ": " + e.getMessage(), "Fix the value in the Properties panel.", List.of(c.id())));
+                    return null;
+                }
+            }
+
+            AnalogSolver solver = null;
+            if (analogCount > 0 || !analog.isEmpty()) {
+                String[] names = new String[analogCount + 1];
+                names[0] = "ground";
+                for (int i = 1; i <= analogCount; i++) names[i] = nodeName(i);
+                solver = new AnalogSolver(analog, names);
+            }
+            DigitalSimulator dsim = null;
+            if (digitalCount > 0 || !digital.isEmpty()) {
+                dsim = new DigitalSimulator(digitalCount);
+                for (DigitalElement e : digital) dsim.add(e);
+            }
+            Simulator sim = new Simulator(solver, dsim);
+            return new CompiledCircuit(sim, con, analogNode, digitalNet, bindings, circuit.settings());
+        }
+    }
+}
