@@ -113,3 +113,61 @@ public final class Edits {
                 for (int i = 1; i < tos.size(); i++) {
                     Wire bridge = Wire.route(List.of(anchor, tos.get(i)));
                     if (bridge != null) result.add(bridge);
+                }
+            }
+        }
+        c.wires().clear();
+        c.wires().addAll(result);
+    }
+
+    private static List<Wire> splitAt(Wire w, List<Wire> allWires, Set<Point> allPins) {
+        Set<Point> otherWireVertices = new HashSet<>();
+        for (Wire other : allWires) {
+            if (other != w) otherWireVertices.addAll(other.points());
+        }
+        List<Wire> out = new ArrayList<>();
+        List<Point> cur = new ArrayList<>();
+        List<Point> pts = w.points();
+        cur.add(pts.getFirst());
+        for (int i = 0; i + 1 < pts.size(); i++) {
+            Point a = pts.get(i), b = pts.get(i + 1);
+            List<Point> mids = new ArrayList<>();
+            for (Point p : otherWireVertices) {
+                if (!p.equals(a) && !p.equals(b) && Wire.onSegment(a, b, p)) mids.add(p);
+            }
+            mids.sort(Comparator.comparingInt(p -> Math.abs(p.x() - a.x()) + Math.abs(p.y() - a.y())));
+            for (Point m : mids) {
+                cur.add(m);
+                out.add(new Wire(cur));
+                cur = new ArrayList<>();
+                cur.add(m);
+            }
+            cur.add(b);
+            if (i + 1 < pts.size() - 1) {
+                boolean cornerConnected = allPins.contains(b);
+                if (!cornerConnected) {
+                    for (Wire other : allWires) {
+                        if (other != w && other.contains(b)) {
+                            cornerConnected = true;
+                            break;
+                        }
+                    }
+                }
+                if (cornerConnected) {
+                    out.add(new Wire(cur));
+                    cur = new ArrayList<>();
+                    cur.add(b);
+                }
+            }
+        }
+        if (cur.size() >= 2) out.add(new Wire(cur));
+        return out;
+    }
+
+    private static Point delta(Point from, Point to) { return new Point(to.x() - from.x(), to.y() - from.y()); }
+
+    public static void delete(Circuit c, Set<String> componentIds, Set<Wire> wires) {
+        c.components().removeIf(comp -> componentIds.contains(comp.id()));
+        c.wires().removeIf(wires::contains);
+    }
+}
