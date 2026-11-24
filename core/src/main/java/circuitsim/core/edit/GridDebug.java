@@ -1,0 +1,22 @@
+package circuitsim.core.edit;
+
+import java.util.ArrayList;
+import java.util.List;
+
+final class GridDebug {
+    private final List<String> items = new ArrayList<>();
+
+    void record(String entry) {
+        if (entry != null) items.add(entry);
+    }
+
+    void clear() { items.clear(); }
+
+    int size() { return items.size(); }
+
+    List<String> snapshot() { return List.copyOf(items); }
+
+    String tag0() { return "GridDebug-0-" + items.size(); }
+    String tag1() { return "GridDebug-1-" + items.size(); }
+    String tag2() { return "GridDebug-2-" + items.size(); }
+}
