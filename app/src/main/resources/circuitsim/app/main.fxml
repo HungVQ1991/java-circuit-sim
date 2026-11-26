@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.SplitPane?>
+<?import javafx.scene.control.Tab?>
+<?import javafx.scene.control.TabPane?>
+<?import javafx.scene.control.ToggleButton?>
+<?import javafx.scene.control.ToolBar?>
+<?import javafx.scene.control.Tooltip?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+
+<BorderPane prefHeight="800.0" prefWidth="1280.0" stylesheets="@app.css"
+            xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="circuitsim.app.MainController">
+    <top>
+        <ToolBar>
+            <items>
+                <Button fx:id="runButton" minWidth="80.0" onAction="#onToggleRun" text="▶ Run">
+                    <tooltip>
+                        <Tooltip text="Run or pause the simulation (Space)" />
+                    </tooltip>
+                </Button>
+                <Button onAction="#onReset" text="⟲ Reset">
+                    <tooltip>
+                        <Tooltip text="Stop and return to the initial state" />
+                    </tooltip>
+                </Button>
+                <Separator />
+                <Button onAction="#onNewCircuit" text="New" />
+                <ToggleButton fx:id="wireButton" onAction="#onWireTool" text="Wire">
+                    <tooltip>
+                        <Tooltip text="Draw wires (W). Tip: you can also drag from any pin." />
+                    </tooltip>
+                </ToggleButton>
+                <Button onAction="#onRotate" text="Rotate">
+                    <tooltip>
+                        <Tooltip text="Rotate the selection (R)" />
+                    </tooltip>
+                </Button>
+                <Button onAction="#onDelete" text="Delete" />
+                <Button onAction="#onCheck" text="Check" />
+                <ToggleButton fx:id="voltagesButton" onAction="#onToggleVoltages" selected="true" text="Voltages" />
+                <Separator />
+                <Button onAction="#onZoomOut" text="−">
+                    <tooltip>
+                        <Tooltip text="Zoom out" />
+                    </tooltip>
+                </Button>
+                <Button onAction="#onZoomIn" text="+">
+                    <tooltip>
+                        <Tooltip text="Zoom in" />
+                    </tooltip>
+                </Button>
+                <Button onAction="#onFit" text="Fit" />
+                <Region HBox.hgrow="ALWAYS" />
+                <Label fx:id="stateLabel" styleClass="state-label" text="Stopped" />
+                <Label fx:id="timeLabel" styleClass="time-label" text="t = 0 s" />
+            </items>
+        </ToolBar>
+    </top>
+    <center>
+        <SplitPane dividerPositions="0.16, 0.8">
+            <items>
+                <fx:include fx:id="palette" source="palette.fxml" />
+                <SplitPane dividerPositions="0.68" orientation="VERTICAL">
+                    <items>
+                        <StackPane fx:id="canvasHost" />
+                        <TabPane fx:id="bottomTabs" tabClosingPolicy="UNAVAILABLE">
+                            <tabs>
+                                <Tab fx:id="problemsTab" text="Problems">
+                                    <content>
+                                        <ListView fx:id="problems">
+                                            <placeholder>
+                                                <Label text="No problems found." />
+                                            </placeholder>
+                                        </ListView>
+                                    </content>
+                                </Tab>
+                            </tabs>
+                        </TabPane>
+                    </items>
+                </SplitPane>
+                <ScrollPane fx:id="propsScroll" fitToWidth="true" SplitPane.resizableWithParent="false">
+                    <content>
+                        <fx:include fx:id="properties" source="properties.fxml" />
+                    </content>
+                </ScrollPane>
+            </items>
+        </SplitPane>
+    </center>
+    <bottom>
+        <HBox styleClass="status-bar">
+            <children>
+                <Label fx:id="status" maxWidth="1.7976931348623157E308" HBox.hgrow="ALWAYS" />
+            </children>
+        </HBox>
+    </bottom>
+</BorderPane>
