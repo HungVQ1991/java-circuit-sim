@@ -123,3 +123,54 @@ final class EditingTest {
         Edits.move(c, Set.of("R1"), Set.of(), 0, 2);
         assertTrue(connected(c, "R1", 1, "R2", 0));
         assertTrue(connected(c, "R1", 1, "R3", 0));
+    }
+
+    @Test
+    void coRotatingTouchingPartsKeepsThemConnected() {
+        Circuit c = new Circuit();
+        Edits.place(c, "resistor", 0, 0, 0);
+        Edits.place(c, "resistor", 4, 0, 0);
+        Edits.rotate(c, Set.of("R1", "R2"));
+        assertTrue(connected(c, "R1", 1, "R2", 0));
+    }
+
+    @Test
+    void movingWireOverUnrelatedPinDoesNotShortIt() {
+        Circuit c = new Circuit();
+        Edits.place(c, "resistor", 0, 0, 0);
+        Edits.place(c, "resistor", 10, 0, 0);
+        Edits.place(c, "resistor", 7, 0, 1);
+        c.wires().add(Wire.route(List.of(new Point(4, 0), new Point(10, 0))));
+        assertFalse(connected(c, "R1", 1, "R3", 0));
+        Edits.move(c, Set.of("R1"), Set.of(), 0, 2);
+        assertFalse(connected(c, "R1", 1, "R3", 0));
+    }
+
+    @Test
+    void movingBentWireEndsKeepsCornerPinAndBranchConnected() {
+        Circuit c = new Circuit();
+        Edits.place(c, "resistor", 0, 0, 0);
+        Edits.place(c, "resistor", 7, 4, 0);
+        Edits.place(c, "resistor", 7, -4, 1);
+        c.wires().add(Wire.route(List.of(new Point(4, 0), new Point(7, 0), new Point(7, 4))));
+        Edits.move(c, Set.of("R1", "R2"), Set.of(), 0, 2);
+        assertTrue(connected(c, "R1", 1, "R2", 0));
+        assertTrue(connected(c, "R1", 1, "R3", 1));
+    }
+
+    @Test
+    void routeCollapsesBacktrackingSegments() {
+        Wire w = Wire.route(List.of(new Point(4, 0), new Point(10, 0), new Point(4, 0), new Point(4, 4)));
+        assertEquals(List.of(new Point(4, 0), new Point(4, 4)), w.points());
+        assertEquals(null, Wire.route(List.of(new Point(4, 0), new Point(10, 0), new Point(4, 0))));
+    }
+
+    @Test
+    void rotateLeavesWireOnPivotPinIntact() {
+        Circuit c = new Circuit();
+        Edits.place(c, "resistor", 0, 0, 0);
+        c.wires().add(Wire.route(List.of(new Point(-4, 0), new Point(4, 0))));
+        Edits.rotate(c, Set.of("R1"));
+        assertEquals(1, c.wires().size());
+    }
+}
