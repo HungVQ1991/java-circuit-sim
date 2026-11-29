@@ -6,6 +6,7 @@ import circuitsim.core.model.Point;
 import circuitsim.core.model.Wire;
 import circuitsim.core.netlist.CircuitCompiler;
 import circuitsim.core.netlist.Problem;
+import circuitsim.core.parts.Parts;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -133,5 +134,17 @@ final class CompilerTest {
         var r = CircuitCompiler.compile(c);
         assertTrue(r.ok());
         assertTrue(has(r.problems(), false, "not connected", "R1"));
+    }
+
+    @Test
+    void flipFlopShortedOutputsWarnAboutContention() {
+        Circuit c = new Circuit();
+        var ff = Edits.place(c, "dff", 0, 0, 0);
+        var q = Parts.get("dff").pinPosition(ff, 2);
+        var qBar = Parts.get("dff").pinPosition(ff, 3);
+        c.wires().add(Wire.route(List.of(q, new Point(q.x() + 1, q.y()), new Point(q.x() + 1, qBar.y()), qBar)));
+        var r = CircuitCompiler.compile(c);
+        assertTrue(r.ok());
+        assertTrue(has(r.problems(), false, "Several logic outputs", "FF1"));
     }
 }
