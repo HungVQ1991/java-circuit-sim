@@ -1,0 +1,52 @@
+package circuitsim.engine.analog;
+
+public final class Capacitor extends AnalogElement {
+    private final double capacitance;
+    private final double initialVoltage;
+    private double vHist;
+    private double iHist;
+    private double geq;
+    private double ieq;
+
+    public Capacitor(String name, int a, int b, double capacitance, double initialVoltage) {
+        super(name, a, b);
+        if (!(capacitance > 0) || !Double.isFinite(capacitance)) throw new IllegalArgumentException("Capacitance must be positive");
+        this.capacitance = capacitance;
+        if (!Double.isFinite(initialVoltage)) throw new IllegalArgumentException("Initial voltage must be finite");
+        this.initialVoltage = initialVoltage;
+        reset();
+    }
+
+    @Override
+    public void reset() {
+        vHist = initialVoltage;
+        iHist = 0;
+        geq = 0;
+        ieq = 0;
+    }
+
+    @Override
+    public void stamp(Mna m, AnalogState s) {
+        if (s.isDc()) {
+            geq = 0;
+            ieq = 0;
+            return;
+        }
+        geq = capacitance / s.dt();
+        ieq = geq * vHist;
+        m.conductance(n[0], n[1], geq);
+        m.current(n[0], n[1], -ieq);
+    }
+
+    @Override
+    public void accept(AnalogState s) {
+        double v = s.v(n[0]) - s.v(n[1]);
+        iHist = s.isDc() ? 0 : geq * v - ieq;
+        vHist = v;
+    }
+
+    @Override
+    public double current(AnalogState s) {
+        return iHist;
+    }
+}
