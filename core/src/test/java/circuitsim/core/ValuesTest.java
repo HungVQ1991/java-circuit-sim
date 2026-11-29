@@ -75,5 +75,7 @@ final class ValuesTest {
         assertEquals("-∞", Values.format(Double.NEGATIVE_INFINITY, "V"));
         assertEquals("1.00 kΩ", Values.format(999.6, "Ω"));
         assertEquals("1.00 V", Values.format(0.9996, "V"));
+        assertEquals("0 A", Values.format(-1e-18, "A"));
+        assertEquals("0 V", Values.format(1e-19, "V"));
     }
 }
