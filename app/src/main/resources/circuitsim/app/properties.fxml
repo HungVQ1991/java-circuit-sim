@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox fx:id="container" prefWidth="250.0" spacing="8.0" stylesheets="@app.css"
+      xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="circuitsim.app.PropertiesPane">
+    <padding>
+        <Insets bottom="8.0" left="8.0" right="8.0" top="8.0" />
+    </padding>
+    <children>
+        <Label styleClass="pane-title" text="Properties" wrapText="true" />
+        <Label styleClass="muted" text="Select a part to edit its values. Values accept suffixes: 4.7k, 10u, 2M." wrapText="true" />
+    </children>
+</VBox>
