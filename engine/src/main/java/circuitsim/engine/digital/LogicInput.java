@@ -1,0 +1,25 @@
+package circuitsim.engine.digital;
+
+public final class LogicInput extends DigitalElement {
+    private final boolean initial;
+    private boolean high;
+
+    public LogicInput(String name, int output, boolean initial) {
+        super(name, new int[0], new int[] {output}, 0);
+        this.initial = initial;
+        this.high = initial;
+    }
+
+    public boolean isHigh() { return high; }
+
+    public void set(DigitalSimulator sim, boolean high) {
+        this.high = high;
+        sim.poke(this);
+    }
+
+    @Override
+    protected void reset() { high = initial; }
+
+    @Override
+    protected void evaluate(DigitalSimulator sim) { out(sim, 0, Logic.of(high)); }
+}
