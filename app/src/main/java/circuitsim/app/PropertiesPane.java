@@ -113,3 +113,113 @@ public final class PropertiesPane {
                 case CHOICE -> {
                     ComboBox<String> combo = new ComboBox<>();
                     combo.getItems().setAll(p.choices());
+                    combo.setValue(value);
+                    combo.setOnAction(e -> commit(c, p.key(), combo.getValue()));
+                    valueRefreshers.add(() -> combo.setValue(currentProp(c, p, value)));
+                    editor = combo;
+                }
+                default -> {
+                    TextField field = new TextField(value);
+                    field.setPrefColumnCount(8);
+                    field.setPromptText(p.defaultValue());
+                    Runnable apply = () -> {
+                        String text = field.getText().strip();
+                        if (text.equals(currentProp(c, p, value))) {
+                            showError(err, field, null);
+                            return;
+                        }
+                        String problem = p.validate(text);
+                        showError(err, field, problem);
+                        if (problem == null) commit(c, p.key(), text);
+                    };
+                    field.setOnAction(e -> apply.run());
+                    field.focusedProperty().addListener((o, was, now) -> {
+                        if (!now) apply.run();
+                    });
+                    valueRefreshers.add(() -> {
+                        if (!field.isFocused()) {
+                            field.setText(currentProp(c, p, value));
+                            showError(err, field, null);
+                        }
+                    });
+                    editor = field;
+                }
+            }
+            label.setLabelFor(editor);
+            grid.add(label, 0, row);
+            grid.add(editor, 1, row);
+            grid.add(new Label(p.unit()), 2, row);
+            row++;
+            grid.add(err, 0, row++, 3, 1);
+        }
+        if (def.properties().isEmpty()) container.getChildren().add(muted("This part has no settings."));
+        else container.getChildren().add(grid);
+        if (c.type().equals("switch") || c.type().equals("logic-switch")) {
+            container.getChildren().add(muted("Click the part on the schematic to switch it, also while the simulation runs."));
+        }
+
+        container.getChildren().add(new Separator());
+        container.getChildren().add(title("Readings"));
+        GridPane readings = new GridPane();
+        readings.setHgap(8);
+        readings.setVgap(3);
+        int r = 0;
+        for (int i = 0; i < def.pins().size(); i++) {
+            int pin = i;
+            PinDef pd = def.pins().get(i);
+            Label value = new Label("—");
+            readings.add(new Label("Pin " + pd.name()), 0, r);
+            readings.add(value, 1, r++);
+            readingUpdaters.add(() -> value.setText(read(s -> {
+                CompiledCircuit cc = sim.compiled();
+                int net = cc.connectivity().netOf(c.id(), pin);
+                Logic l = s.logic(net);
+                if (l != null) return "logic " + l.symbol() + " (" + cc.netName(net) + ")";
+                return Values.format(s.voltage(net), "V") + " (" + cc.netName(net) + ")";
+            })));
+        }
+        boolean hasCurrent = !def.isDigital() && !def.isGround()
+                && !c.type().equals(Parts.VOLTAGE_PROBE);
+        if (hasCurrent) {
+            Label current = new Label("—");
+            readings.add(new Label("Current"), 0, r);
+            readings.add(current, 1, r);
+            readingUpdaters.add(() -> current.setText(read(s -> Values.format(s.current(c.id()), "A"))));
+        }
+        String hint = hasCurrent
+                ? "Values appear while the simulation runs. Current flows into the first pin."
+                : "Values appear while the simulation runs.";
+        container.getChildren().addAll(readings, muted(hint));
+        refreshReadings();
+    }
+
+    void refreshValues() {
+        for (Runnable r : valueRefreshers) r.run();
+    }
+
+    private String read(Function<Snapshot, String> f) {
+        Snapshot s = sim.latest();
+        if (s == null || !sim.matches(doc.revision())) return "—";
+        try {
+            return f.apply(s);
+        } catch (RuntimeException e) {
+            return "—";
+        }
+    }
+
+    private void commit(Component c, String key, String value) {
+        Component current = doc.circuit().find(c.id()).orElse(null);
+        if (current == null || value.equals(current.property(key))) return;
+        doc.updateComponent(current.withProperty(key, value));
+    }
+
+    private String currentProp(Component c, PropertyDef p, String fallback) {
+        return doc.circuit().find(c.id())
+                .map(x -> x.properties().getOrDefault(p.key(), p.defaultValue()))
+                .orElse(fallback);
+    }
+
+    void refreshReadings() {
+        for (Runnable r : readingUpdaters) r.run();
+    }
+}
