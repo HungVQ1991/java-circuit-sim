@@ -123,3 +123,128 @@ final class Symbols {
                 g.strokePolygon(new double[] {1, 1, 3.2}, new double[] {-1, 1, 0}, 3);
                 if (c.type().equals("not")) {
                     g.strokeOval(3.2, -0.2, 0.4, 0.4);
+                    g.strokeLine(3.6, 0, 4, 0);
+                } else {
+                    g.strokeLine(3.2, 0, 4, 0);
+                }
+            }
+            case "logic-switch" -> {
+                Boolean on = r.switchOn(c.id());
+                boolean high = on != null ? on : Boolean.parseBoolean(c.property("on"));
+                g.setFill(high ? HIGH.deriveColor(0, 1, 1, 0.25) : Color.TRANSPARENT);
+                g.fillRoundRect(-1, -1, 2, 2, 0.5, 0.5);
+                g.setFill(ink);
+                g.strokeRoundRect(-1, -1, 2, 2, 0.5, 0.5);
+                g.strokeLine(1, 0, 2, 0);
+                label(g, high ? "1" : "0", 0, 0, 1.2, ink);
+            }
+            case "clock" -> {
+                g.strokeRoundRect(-1, -1, 2, 2, 0.5, 0.5);
+                g.strokeLine(1, 0, 2, 0);
+                g.strokePolyline(new double[] {-0.6, -0.6, 0, 0, 0.6, 0.6}, new double[] {0.4, -0.4, -0.4, 0.4, 0.4, -0.4}, 6);
+            }
+            case Parts.LAMP -> {
+                Logic v = r.logic(c, 0);
+                g.strokeLine(0, 0, 0.5, 0);
+                if (v == Logic.HIGH) {
+                    g.setFill(LAMP_ON);
+                    g.fillOval(0.5, -1, 2, 2);
+                    for (int k = 0; k < 8; k++) {
+                        double a = Math.PI * k / 4;
+                        g.strokeLine(1.5 + 1.15 * Math.cos(a), 1.15 * Math.sin(a), 1.5 + 1.45 * Math.cos(a), 1.45 * Math.sin(a));
+                    }
+                    g.setFill(ink);
+                }
+                g.strokeOval(0.5, -1, 2, 2);
+                if (v != null) label(g, String.valueOf(v.symbol()), 1.5, 0, 1.0, ink);
+            }
+            case "dff", "jkff" -> box(g, def, ink);
+            default -> g.strokeRect(def.bounds()[0], def.bounds()[1],
+                    def.bounds()[2] - def.bounds()[0], def.bounds()[3] - def.bounds()[1]);
+        }
+    }
+
+    private static Color ledColor(String name) {
+        return switch (name == null ? "red" : name) {
+            case "green" -> Color.LIMEGREEN;
+            case "yellow" -> Color.GOLD;
+            case "blue" -> Color.DODGERBLUE;
+            case "white" -> Color.LIGHTGRAY;
+            default -> Color.RED;
+        };
+    }
+
+    private static void leads(GraphicsContext g, double from, double to) {
+        g.strokeLine(0, 0, from, 0);
+        g.strokeLine(to, 0, 4, 0);
+    }
+
+    private static void resistor(GraphicsContext g) {
+        leads(g, 1, 3);
+        double[] xs = {1, 1.17, 1.5, 1.83, 2.17, 2.5, 2.83, 3};
+        double[] ys = {0, -0.4, 0.4, -0.4, 0.4, -0.4, 0.4, 0};
+        g.strokePolyline(xs, ys, xs.length);
+    }
+
+    private static void capacitor(GraphicsContext g) {
+        leads(g, 1.75, 2.25);
+        g.strokeLine(1.75, -0.8, 1.75, 0.8);
+        g.strokeLine(2.25, -0.8, 2.25, 0.8);
+    }
+
+    private static void inductor(GraphicsContext g) {
+        leads(g, 1, 3);
+        for (int k = 0; k < 4; k++) g.strokeArc(1 + 0.5 * k, -0.25, 0.5, 0.5, 0, 180, ArcType.OPEN);
+    }
+
+    private static void sourceCircle(GraphicsContext g) {
+        leads(g, 1, 3);
+        g.strokeOval(1, -1, 2, 2);
+    }
+
+    private static void plusMinus(GraphicsContext g) {
+        g.setLineWidth(0.07);
+        g.strokeLine(0.35, -0.6, 0.75, -0.6);
+        g.strokeLine(0.55, -0.8, 0.55, -0.4);
+        g.strokeLine(3.25, -0.6, 3.65, -0.6);
+        g.setLineWidth(0.1);
+    }
+
+    private static void diode(GraphicsContext g) {
+        leads(g, 1.5, 2.5);
+        g.fillPolygon(new double[] {1.5, 1.5, 2.5}, new double[] {-0.6, 0.6, 0}, 3);
+        g.strokeLine(2.5, -0.6, 2.5, 0.6);
+    }
+
+    private static void andGate(GraphicsContext g) {
+        g.strokeLine(0, -1, 1, -1);
+        g.strokeLine(0, 1, 1, 1);
+        g.beginPath();
+        g.moveTo(1, -1.5);
+        g.lineTo(2, -1.5);
+        g.arcTo(3.5, -1.5, 3.5, 0, 1.5);
+        g.arcTo(3.5, 1.5, 2, 1.5, 1.5);
+        g.lineTo(1, 1.5);
+        g.closePath();
+        g.stroke();
+        g.strokeLine(3.5, 0, 4, 0);
+    }
+
+    private static void orGate(GraphicsContext g, boolean exclusive) {
+        g.strokeLine(0, -1, 1.35, -1);
+        g.strokeLine(0, 1, 1.35, 1);
+        g.beginPath();
+        g.moveTo(1, -1.5);
+        g.quadraticCurveTo(1.6, 0, 1, 1.5);
+        g.quadraticCurveTo(2.8, 1.5, 3.5, 0);
+        g.quadraticCurveTo(2.8, -1.5, 1, -1.5);
+        g.closePath();
+        g.stroke();
+        if (exclusive) {
+            g.beginPath();
+            g.moveTo(0.6, -1.5);
+            g.quadraticCurveTo(1.2, 0, 0.6, 1.5);
+            g.stroke();
+        }
+        g.strokeLine(3.5, 0, 4, 0);
+    }
