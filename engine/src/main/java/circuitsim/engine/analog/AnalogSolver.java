@@ -113,3 +113,80 @@ public final class AnalogSolver {
                 st.time = t0;
                 st.dt = prevDt;
                 st.dc = prevDc;
+            }
+        }
+    }
+
+    private void accept() {
+        st.prev = st.x.clone();
+        for (AnalogElement e : elements) e.accept(st);
+    }
+
+    private SimulationException lastFailure;
+
+    private boolean newton(boolean allowRetry) throws SimulationException {
+        lastFailure = null;
+        int iterations = nonlinear ? MAX_ITERATIONS : 1;
+        for (int iter = 0; iter < iterations; iter++) {
+            st.iteration = iter;
+            mna.clear();
+            for (int i = 0; i < mna.nodes; i++) mna.a[i][i] += GMIN;
+            st.limited = false;
+            for (AnalogElement e : elements) e.stamp(mna, st);
+            double[] rhs = mna.b.clone();
+            try {
+                LuSolver.solve(mna.a, rhs);
+            } catch (LuSolver.SingularException ex) {
+                String who = unknownName(ex.column);
+                SimulationException err = new SimulationException(
+                        "The circuit cannot be solved near " + who + ".",
+                        "Look for voltage sources or inductors connected in a loop, or a source shorted by a wire.",
+                        who);
+                if (!nonlinear || (!allowRetry && iter == 0)) throw err;
+                lastFailure = err;
+                return false;
+            }
+            double maxErr = 0;
+            int worst = -1;
+            for (int i = 0; i < rhs.length; i++) {
+                if (!Double.isFinite(rhs[i])) {
+                    SimulationException err = new SimulationException(
+                            "The simulation produced an invalid value near " + unknownName(i) + ".",
+                            "Check for extreme component values, or reduce the time step.",
+                            unknownName(i));
+                    if (!nonlinear || (!allowRetry && iter == 0)) throw err;
+                    lastFailure = err;
+                    return false;
+                }
+                double tol = 1e-6 * Math.max(Math.abs(rhs[i]), Math.abs(st.x[i])) + (i < mna.nodes ? 1e-9 : 1e-12);
+                double err = Math.abs(rhs[i] - st.x[i]) / tol;
+                if (err > maxErr) {
+                    maxErr = err;
+                    worst = i;
+                }
+            }
+            st.x = rhs;
+            if (!nonlinear) return true;
+            if (iter > 0 && maxErr <= 1 && !st.limited) return true;
+            worstRow = worst;
+        }
+        return false;
+    }
+
+    private SimulationException convergenceError(String where) {
+        String who = worstRow >= 0 ? unknownName(worstRow) : "the circuit";
+        return new SimulationException(
+                "The simulation did not converge at " + where + " (problem near " + who + ").",
+                "Try a smaller time step, add a series resistor to diodes and LEDs, or check op-amp feedback.",
+                who);
+    }
+
+    private String unknownName(int row) {
+        if (row < mna.nodes) return "node " + nodeNames[row + 1];
+        int b = row - mna.nodes;
+        for (AnalogElement e : elements) {
+            if (e.branch >= 0 && b >= e.branch && b < e.branch + e.branchCount()) return e.name();
+        }
+        return "branch " + b;
+    }
+}
