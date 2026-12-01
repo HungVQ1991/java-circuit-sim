@@ -248,3 +248,51 @@ final class Symbols {
         }
         g.strokeLine(3.5, 0, 4, 0);
     }
+
+    private static void box(GraphicsContext g, PartDef def, Color ink) {
+        int[] b = def.bounds();
+        g.strokeRect(1, b[1], 3, b[3] - b[1]);
+        for (int i = 0; i < def.pins().size(); i++) {
+            var p = def.pins().get(i);
+            boolean left = p.x() == 0;
+            g.strokeLine(p.x(), p.y(), left ? 1 : 4, p.y());
+            String name = p.name();
+            if (name.equals("CLK")) {
+                g.strokePolyline(new double[] {1, 1.35, 1}, new double[] {p.y() - 0.3, p.y(), p.y() + 0.3}, 3);
+                name = "";
+            }
+            label(g, name, left ? 1.6 : 3.4, p.y(), 0.6, ink);
+        }
+        label(g, def.id().equals("dff") ? "D FF" : "JK FF", 2.5, b[3] - 0.5, 0.55, ink);
+    }
+
+    static void label(GraphicsContext g, String text, double x, double y, double size, Color color) {
+        if (text == null || text.isEmpty()) return;
+        Affine t = g.getTransform();
+        Point2D p = t.transform(x, y);
+        double scale = Math.hypot(t.getMxx(), t.getMyx());
+        g.save();
+        g.setTransform(new Affine());
+        g.setFill(color);
+        g.setFont(Font.font("System", FontWeight.NORMAL, Math.max(7, size * scale)));
+        g.setTextAlign(TextAlignment.CENTER);
+        g.setTextBaseline(VPos.CENTER);
+        g.fillText(text, p.getX(), p.getY());
+        g.restore();
+    }
+
+    static String caption(Component c, Readings r) {
+        PartDef def = Parts.get(c.type());
+        return switch (c.type()) {
+            case Parts.VOLTAGE_PROBE -> c.id() + " " + Values.format(r.voltage(c, 0), "V");
+            case Parts.AMMETER -> c.id() + " " + Values.format(r.current(c.id()), "A");
+            default -> {
+                if (def.mainValue() == null) yield c.id();
+                String v = c.property(def.mainValue());
+                var p = def.property(def.mainValue());
+                if (p.kind() == circuitsim.core.parts.PropertyDef.Kind.CHOICE) yield c.id() + " " + v;
+                yield c.id() + " " + (v == null ? "" : v.strip()) + (p.unit().isEmpty() || v == null || Values.hasUnit(v) ? "" : p.unit());
+            }
+        };
+    }
+}
