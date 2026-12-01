@@ -108,3 +108,115 @@ final class DigitalSimulatorTest {
         sim.reset();
         sim.runUntil(0.6e-3);
         assertEquals(HIGH, sim.value(3));
+        sim.runUntil(1.6e-3);
+        assertEquals(LOW, sim.value(3));
+    }
+
+    @Test
+    void conflictingDriversGiveUnknown() throws Exception {
+        DigitalSimulator sim = new DigitalSimulator(1);
+        sim.add(new LogicInput("A", 0, true));
+        sim.add(new LogicInput("B", 0, false));
+        sim.reset();
+        sim.runUntil(0);
+        assertEquals(X, sim.value(0));
+    }
+
+    @Test
+    void ringOscillatorWithDelayRuns() throws Exception {
+        DigitalSimulator ring = new DigitalSimulator(3);
+        LogicInput enable = new LogicInput("EN", 1, false);
+        ring.add(enable);
+        ring.add(new Gate("A1", Gate.Type.AND, new int[] {0, 1}, 2, DELAY));
+        ring.add(new Gate("N1", Gate.Type.NOT, new int[] {2}, 0, DELAY));
+        ring.reset();
+        ring.runUntil(1e-8);
+        enable.set(ring, true);
+        ring.runUntil(1e-7);
+        assertEquals(true, ring.value(0).isKnown());
+    }
+
+    @Test
+    void zeroDelayLoopIsDetected() {
+        DigitalSimulator sim = new DigitalSimulator(3);
+        LogicInput enable = new LogicInput("EN", 1, false);
+        sim.add(enable);
+        sim.add(new Gate("A1", Gate.Type.AND, new int[] {0, 1}, 2, 0));
+        sim.add(new Gate("N1", Gate.Type.NOT, new int[] {2}, 0, 0));
+        sim.reset();
+        SimulationException ex = assertThrows(SimulationException.class, () -> {
+            sim.runUntil(0);
+            enable.set(sim, true);
+            sim.runUntil(1e-6);
+        });
+        assertTrue("A1".equals(ex.culprit()) || "N1".equals(ex.culprit()));
+    }
+
+    @Test
+    void unconnectedFlipFlopOutputDoesNotCrashAndIsDefinedAtZero() throws Exception {
+        DigitalSimulator sim = new DigitalSimulator(3);
+        sim.add(new LogicInput("D", 0, true));
+        sim.add(new LogicInput("CLK", 1, false));
+        sim.add(new FlipFlop("FF", FlipFlop.Type.D, new int[] {0, 1}, 2, -1, DELAY));
+        sim.reset();
+        sim.runUntil(0);
+        assertEquals(LOW, sim.value(2));
+    }
+
+    @Test
+    void reducingGateDelayCancelsStaleEvent() throws Exception {
+        DigitalSimulator sim = new DigitalSimulator(2);
+        LogicInput in = new LogicInput("IN", 0, false);
+        Gate g = new Gate("G1", Gate.Type.BUFFER, new int[] {0}, 1, 100e-9);
+        sim.add(in);
+        sim.add(g);
+        sim.reset();
+        sim.runUntil(10e-9);
+        in.set(sim, true);
+        sim.runUntil(20e-9);
+        g.setDelay(5e-9);
+        in.set(sim, false);
+        sim.runUntil(150e-9);
+        assertEquals(LOW, sim.value(1));
+        in.set(sim, true);
+        sim.runUntil(170e-9);
+        assertEquals(HIGH, sim.value(1));
+    }
+
+    @Test
+    void startupDoesNotEmitSpuriousXGlitchOnDelayedGates() throws Exception {
+        DigitalSimulator sim = new DigitalSimulator(3);
+        sim.add(new LogicInput("IN", 0, true));
+        sim.add(new Gate("B1", Gate.Type.BUFFER, new int[] {0}, 1, 10e-9));
+        sim.add(new Gate("A1", Gate.Type.AND, new int[] {0, 1}, 2, 10e-9));
+        sim.reset();
+        sim.runUntil(15e-9);
+        assertEquals(HIGH, sim.value(1));
+        sim.runUntil(25e-9);
+        assertEquals(HIGH, sim.value(2));
+    }
+
+    @Test
+    void liveClockFrequencyChangeReschedulesImmediately() throws Exception {
+        DigitalSimulator sim = new DigitalSimulator(1);
+        Clock clk = new Clock("CLK", 0, 0.01);
+        sim.add(clk);
+        sim.reset();
+        sim.runUntil(1e-3);
+        clk.setFrequency(1000, sim);
+        sim.runUntil(1.6e-3);
+        assertEquals(HIGH, sim.value(0));
+    }
+
+    @Test
+    void nextEventTimeDiscardsCancelledClockWakes() throws Exception {
+        DigitalSimulator sim = new DigitalSimulator(1);
+        Clock clk = new Clock("CLK", 0, 1000);
+        sim.add(clk);
+        sim.reset();
+        sim.runUntil(1e-6);
+        assertEquals(0.5e-3, sim.nextEventTime(), 1e-12);
+        clk.setFrequency(1, sim);
+        assertEquals(1e-6 + 0.5, sim.nextEventTime(), 1e-9);
+    }
+}
