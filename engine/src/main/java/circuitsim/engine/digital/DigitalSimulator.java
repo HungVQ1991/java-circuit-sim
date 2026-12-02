@@ -26,7 +26,7 @@ public final class DigitalSimulator {
     private final PriorityQueue<Event> queue = new PriorityQueue<>();
     private double time;
     private long seq;
-    private boolean needsInit;
+    private boolean needsInit = true;
 
     public DigitalSimulator(int netCount) {
         value = new Logic[netCount];
@@ -35,6 +35,12 @@ public final class DigitalSimulator {
     }
 
     public void add(DigitalElement e) {
+        for (int net : e.inputs) {
+            if (net >= value.length) throw new IndexOutOfBoundsException("Input net out of bounds: " + net);
+        }
+        for (int net : e.outputs) {
+            if (net >= value.length) throw new IndexOutOfBoundsException("Output net out of bounds: " + net);
+        }
         elements.add(e);
         for (int i = 0; i < e.outputs.length; i++) {
             if (e.outputs[i] >= 0) drivers.get(e.outputs[i]).add(new Driver(e, i));
@@ -83,6 +89,9 @@ public final class DigitalSimulator {
     public void poke(DigitalElement e) { e.evaluate(this); }
 
     public void runUntil(double t) throws SimulationException {
+        if (!Double.isFinite(t)) {
+            throw new IllegalArgumentException("Target time must be finite");
+        }
         if (needsInit) {
             needsInit = false;
             drainDeltaCyclesAt(time, true);
