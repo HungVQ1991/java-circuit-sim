@@ -138,3 +138,143 @@ final class SchematicCanvas extends Pane {
     void beginWireTool() {
         cancelOperation();
         tool = Tool.WIRE;
+        stickyWireTool = true;
+        setCursor(Cursor.CROSSHAIR);
+        toolListener.run();
+        requestFocus();
+        redraw();
+    }
+
+    void selectTool() {
+        cancelOperation();
+        redraw();
+    }
+
+    void zoomBy(double factor) {
+        zoomAround(getWidth() / 2, getHeight() / 2, factor);
+    }
+
+    void fit() {
+        if (getWidth() <= 0 || getHeight() <= 0) return;
+        double[] b = circuitBounds(doc.circuit());
+        if (b == null) {
+            zoom = 1.25;
+            panX = 60;
+            panY = 60;
+        } else {
+            double w = Math.max(1, b[2] - b[0] + 4), h = Math.max(1, b[3] - b[1] + 4);
+            zoom = clampZoom(Math.min(getWidth() / (w * GRID), getHeight() / (h * GRID)));
+            double s = zoom * GRID;
+            panX = getWidth() / 2 - (b[0] + b[2]) / 2 * s;
+            panY = getHeight() / 2 - (b[1] + b[3]) / 2 * s;
+        }
+        redraw();
+    }
+
+    private double scale() { return zoom * GRID; }
+
+    private double worldX(double sx) { return (sx - panX) / scale(); }
+
+    private double worldY(double sy) { return (sy - panY) / scale(); }
+
+    private Point snap(double sx, double sy) {
+        return new Point((int) Math.round(worldX(sx)), (int) Math.round(worldY(sy)));
+    }
+
+    private static double clampZoom(double z) { return Math.max(0.25, Math.min(4, z)); }
+
+    private void zoomAround(double sx, double sy, double factor) {
+        double wx = worldX(sx), wy = worldY(sy);
+        zoom = clampZoom(zoom * factor);
+        panX = sx - wx * scale();
+        panY = sy - wy * scale();
+        redraw();
+        status.accept("Zoom " + Math.round(zoom * 100) + "%");
+    }
+
+    private Connectivity connectivity() {
+        if (connectivityRevision != doc.revision() || connectivity == null) {
+            connectivity = Connectivity.of(doc.circuit());
+            connectivityRevision = doc.revision();
+        }
+        return connectivity;
+    }
+
+    private Component hitComponent(double wx, double wy) {
+        List<Component> comps = doc.circuit().components();
+        for (int i = comps.size() - 1; i >= 0; i--) {
+            Component c = comps.get(i);
+            int[] b = Parts.get(c.type()).worldBounds(c);
+            if (wx >= b[0] - 0.3 && wx <= b[2] + 0.3 && wy >= b[1] - 0.3 && wy <= b[3] + 0.3) return c;
+        }
+        return null;
+    }
+
+    private Wire hitWire(double wx, double wy) {
+        double tol = Math.max(0.3, 5 / scale());
+        for (Wire w : doc.circuit().wires()) {
+            List<Point> pts = w.points();
+            for (int i = 0; i + 1 < pts.size(); i++) {
+                if (distanceToSegment(wx, wy, pts.get(i), pts.get(i + 1)) <= tol) return w;
+            }
+        }
+        return null;
+    }
+
+    private static double distanceToSegment(double x, double y, Point a, Point b) {
+        double dx = b.x() - a.x(), dy = b.y() - a.y();
+        double len2 = dx * dx + dy * dy;
+        double t = len2 == 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x()) * dx + (y - a.y()) * dy) / len2));
+        return Math.hypot(x - (a.x() + t * dx), y - (a.y() + t * dy));
+    }
+
+    private Point pinNear(double wx, double wy) {
+        double tol = Math.max(0.35, 6 / scale());
+        for (Component c : doc.circuit().components()) {
+            PartDef def = Parts.get(c.type());
+            for (int i = 0; i < def.pins().size(); i++) {
+                Point p = def.pinPosition(c, i);
+                if (Math.abs(p.x() - wx) <= tol && Math.abs(p.y() - wy) <= tol) return p;
+            }
+        }
+        return null;
+    }
+
+    private boolean isConnectionPoint(Point p) {
+        for (Component c : doc.circuit().components()) {
+            PartDef def = Parts.get(c.type());
+            for (int i = 0; i < def.pins().size(); i++) if (def.pinPosition(c, i).equals(p)) return true;
+        }
+        for (Wire w : doc.circuit().wires()) if (w.contains(p)) return true;
+        return false;
+    }
+
+    private static double[] circuitBounds(Circuit c) {
+        double x0 = Double.MAX_VALUE, y0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, y1 = -Double.MAX_VALUE;
+        for (Component comp : c.components()) {
+            int[] b = Parts.get(comp.type()).worldBounds(comp);
+            x0 = Math.min(x0, b[0]);
+            y0 = Math.min(y0, b[1]);
+            x1 = Math.max(x1, b[2]);
+            y1 = Math.max(y1, b[3]);
+        }
+        for (Wire w : c.wires()) {
+            for (Point p : w.points()) {
+                x0 = Math.min(x0, p.x());
+                y0 = Math.min(y0, p.y());
+                x1 = Math.max(x1, p.x());
+                y1 = Math.max(y1, p.y());
+            }
+        }
+        return x0 == Double.MAX_VALUE ? null : new double[] {x0, y0, x1, y1};
+    }
+
+    private void placePart(String type, Point at, int rotation) {
+        String[] id = new String[1];
+        doc.edit(c -> id[0] = Edits.place(c, type, at.x(), at.y(), rotation).id());
+        doc.select(Set.of(id[0]), Set.of());
+    }
+
+    void deleteSelection() {
+        if (!doc.hasSelection()) return;
+        Set<String> parts = doc.selectedParts();
