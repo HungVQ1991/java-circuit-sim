@@ -68,3 +68,53 @@ Ba số đều hữu hạn. `timeStep` và `speed` dương, `stopTime` không â
 
 - L8 · `public final class Circuit`
 - L9 · `private final List<Component> components`
+- L10 · `private final List<Wire> wires`
+- L11 · `private SimulationSettings settings`
+- L13 · `public Circuit()`
+- L17 · `public Circuit(List<Component> components, List<Wire> wires, SimulationSettings settings)`
+- L23 · `public List<Component> components()`
+- L25 · `public List<Wire> wires()`
+- L27 · `public SimulationSettings settings()`
+- L29 · `public void setSettings(SimulationSettings settings)`
+- L31 · `public Circuit copy()`
+- L33 · `public Optional<Component> find(String id)`
+- L37 · `public void replace(Component updated)`
+- L47 · `public String nextId(String prefix)`
+- L65 · `public boolean equals(Object o)`
+- L71 · `public int hashCode()`
+
+Constructor rỗng dùng DEFAULT. Constructor đủ sao danh sách vào hai ArrayList và kiểm tra settings khác null. `components`, `wires` trả danh sách sống, không chặn phần tử null hay tên trùng. `settings` đọc và `setSettings` thay tham chiếu khác null. `find` trả Optional đầu tiên đúng ID. `replace` thay đúng vị trí đầu tiên hoặc ném IllegalArgumentException. `copy` không giữ alias danh sách.
+
+`nextId` duyệt hậu tố sau prefix bằng `Long.parseLong`, bỏ qua lỗi, lấy lớn nhất từ mốc 0 rồi tăng đến tên chưa dùng. R1,R3 sinh R4, xóa R3 có thể tái dùng tên. Không bảo vệ tràn long. `equals` và `hashCode` gồm cả hai danh sách có thứ tự và settings, nên sửa mạch khi đang dùng làm khóa hash sẽ phá tra cứu.
+
+### `core/src/main/java/circuitsim/core/model/Wire.java`
+
+- L6 · `public record Wire(List<Point> points)`
+- L7 · `public Wire`
+- L18 · `public Point start()`
+- L20 · `public Point end()`
+- L22 · `public Wire translate(int dx, int dy)`
+- L26 · `public boolean contains(Point p)`
+- L33 · `public boolean passesThrough(Point p)`
+- L37 · `public static boolean onSegment(Point a, Point b, Point p)`
+- L43 · `private static boolean between(int v, int a, int b)`
+- L45 · `public static Wire route(List<Point> raw)`
+
+`List.copyOf` chặn null. Cần ít nhất hai điểm, hai điểm kề khác nhau và chung đúng một trong hai tọa độ. Cho phép tự cắt và quay đầu. `start/end` lấy hai đầu, `translate` dịch mọi điểm. `between` tính cả biên theo min/max. `onSegment` kiểm tra trục cố định và khoảng còn lại. `contains` quét mọi đoạn. `passesThrough` yêu cầu có chứa nhưng điểm không xuất hiện trong toàn danh sách đỉnh.
+
+`route` thực hiện hai lượt. Từ $(x_0,y_0)$ tới $(x_1,y_1)$ chéo thì thêm $(x_1,y_0)$ trước. Tiếp đó bỏ bản sao liên tiếp và bỏ b trong a,b,p thẳng hàng nếu b nằm giữa a,p. Đường quay ngược 0→5→2 giữ 5. Dưới hai điểm trả null. Xóa điểm thẳng hàng cũng xóa khả năng nối một chân tại điểm đó nếu không có đỉnh dây nào khác.
+
+### `core/src/main/java/circuitsim/core/edit/Edits.java`
+
+- L19 · `public final class Edits`
+- L20 · `private Edits()`
+- L22 · `public static Component place(Circuit c, String type, int x, int y, int rotation)`
+- L29 · `public static void move(Circuit c, Set<String> componentIds, Set<Wire> wires, int dx, int dy)`
+- L34 · `public static void rotate(Circuit c, Set<String> componentIds)`
+- L38 · `private static void relocate(Circuit c, Set<String> ids, Set<Wire> selectedWires, UnaryOperator<Component> change, UnaryOperator<Wire> wireChange)`
+- L123 · `private static List<Wire> splitAt(Wire w, List<Wire> allWires, Set<Point> allPins)`
+- L167 · `private static Point delta(Point from, Point to)`
+- L169 · `public static void delete(Circuit c, Set<String> componentIds, Set<Wire> wires)`
+
+`place` tra Parts, cấp tên theo prefix, lấy mặc định và append. `delete` loại tất cả ID và dây thuộc hai tập, có thể để dây cụt. Dây so theo chuỗi điểm có thứ tự nên hai dây giống hệt cùng bị chọn. `move` bỏ qua delta 0, còn lại truyền hai phép dịch. `rotate` tăng một lượt quanh gốc riêng của mỗi component, tập dây chọn rỗng.
+
