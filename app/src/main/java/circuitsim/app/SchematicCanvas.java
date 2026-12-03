@@ -278,3 +278,143 @@ final class SchematicCanvas extends Pane {
     void deleteSelection() {
         if (!doc.hasSelection()) return;
         Set<String> parts = doc.selectedParts();
+        Set<Wire> wires = doc.selectedWires();
+        doc.edit(c -> Edits.delete(c, parts, wires));
+        doc.clearSelection();
+    }
+
+    void rotateSelection() {
+        if (tool == Tool.PLACE) {
+            placeRotation = (placeRotation + 1) % 4;
+            redraw();
+            return;
+        }
+        Set<String> parts = doc.selectedParts();
+        if (parts.isEmpty()) return;
+        Set<Wire> wires = doc.selectedWires();
+        doc.edit(c -> Edits.rotate(c, parts));
+        Set<Wire> remaining = new LinkedHashSet<>(doc.circuit().wires());
+        remaining.retainAll(wires);
+        doc.select(parts, remaining);
+    }
+
+    private void moveSelection(int dx, int dy) {
+        Set<String> parts = doc.selectedParts();
+        Set<Wire> wires = doc.selectedWires();
+        if (parts.isEmpty() && wires.isEmpty()) return;
+        doc.edit(c -> Edits.move(c, parts, wires, dx, dy));
+        Set<Wire> moved = new LinkedHashSet<>();
+        for (Wire w : wires) moved.add(w.translate(dx, dy));
+        doc.select(parts, moved);
+    }
+
+    private void toggle(Component c) {
+        if (sim.isActive()) {
+            sim.toggle(c.id());
+            return;
+        }
+        String key = c.type().equals("switch") ? "closed" : "on";
+        boolean now = Boolean.parseBoolean(c.property(key));
+        doc.updateComponent(c.withProperty(key, Boolean.toString(!now)));
+    }
+
+    private void addRoute(Point to) {
+        Point last = wirePoints.getLast();
+        if (last.equals(to)) return;
+        if (last.x() != to.x() && last.y() != to.y()) wirePoints.add(new Point(to.x(), last.y()));
+        wirePoints.add(to);
+    }
+
+    private void finishWire() {
+        if (wirePoints != null && wirePoints.size() >= 2) {
+            Wire w = Wire.route(wirePoints);
+            if (w != null) doc.edit(c -> c.wires().add(w));
+        }
+        wirePoints = null;
+        wireByDrag = false;
+        if (tool == Tool.WIRE && !stickyWireTool) {
+            tool = Tool.SELECT;
+            setCursor(Cursor.DEFAULT);
+            toolListener.run();
+        }
+        redraw();
+    }
+
+    boolean cancelOperation() {
+        boolean any = wirePoints != null || tool != Tool.SELECT || band != null || dragging || panning;
+        if (dragBase != null) {
+            if (dragging) {
+                doc.preview(dragBase);
+                doc.select(dragParts, dragWires);
+            }
+            dragBase = null;
+        }
+        dragging = false;
+        lastDragDx = 0;
+        lastDragDy = 0;
+        pendingToggle = null;
+        panning = false;
+        panButton = null;
+        wirePoints = null;
+        wireByDrag = false;
+        band = null;
+        tool = Tool.SELECT;
+        stickyWireTool = false;
+        placeType = null;
+        setCursor(Cursor.DEFAULT);
+        toolListener.run();
+        return any;
+    }
+
+    private Cursor toolCursor() { return tool == Tool.SELECT ? Cursor.DEFAULT : Cursor.CROSSHAIR; }
+
+    boolean setSpaceHeld(boolean held) {
+        boolean panned = spacePanned;
+        spaceHeld = held;
+        spacePanned = false;
+        if (!panning) setCursor(held ? Cursor.OPEN_HAND : toolCursor());
+        if (!held && panning) {
+            panning = false;
+            panButton = null;
+            setCursor(toolCursor());
+        }
+        return panned;
+    }
+
+    private void pressed(MouseEvent e) {
+        requestFocus();
+        double wx = worldX(e.getX()), wy = worldY(e.getY());
+        Point gp = snap(e.getX(), e.getY());
+        mouseGrid = gp;
+        boolean panClick = e.getButton() == MouseButton.MIDDLE || (e.getButton() == MouseButton.SECONDARY && tool != Tool.WIRE);
+        if ((spaceHeld || panClick) && dragBase == null && band == null && !wireByDrag) {
+            if (!spaceHeld && e.getButton() == MouseButton.SECONDARY && tool == Tool.PLACE) {
+                cancelOperation();
+                redraw();
+                return;
+            }
+            panning = true;
+            panButton = e.getButton();
+            panMouseX = e.getX();
+            panMouseY = e.getY();
+            setCursor(spaceHeld ? Cursor.CLOSED_HAND : Cursor.MOVE);
+            return;
+        }
+        if (tool == Tool.WIRE && e.getButton() == MouseButton.SECONDARY) {
+            if (wirePoints != null) finishWire();
+            else {
+                cancelOperation();
+                redraw();
+            }
+            return;
+        }
+        if (e.getButton() != MouseButton.PRIMARY) return;
+        switch (tool) {
+            case PLACE -> {
+                placePart(placeType, gp, placeRotation);
+                if (!e.isShiftDown()) cancelOperation();
+            }
+            case WIRE -> {
+                if (wirePoints == null) {
+                    wirePoints = new ArrayList<>(List.of(gp));
+                } else {
