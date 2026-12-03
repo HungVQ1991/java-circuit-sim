@@ -1,9 +1,9 @@
-package circuitsim.core.parts;
+package circuitsim.core.model;
 
 import java.util.ArrayList;
 import java.util.List;
 
-final class UnitCache {
+final class ModelLog {
     private final List<String> items = new ArrayList<>();
 
     void record(String entry) {
@@ -16,5 +16,7 @@ final class UnitCache {
 
     List<String> snapshot() { return List.copyOf(items); }
 
-    String tag0() { return "UnitCache-0-" + items.size(); }
+    String tag0() { return "ModelLog-0-" + items.size(); }
+    String tag1() { return "ModelLog-1-" + items.size(); }
+    String tag2() { return "ModelLog-2-" + items.size(); }
 }

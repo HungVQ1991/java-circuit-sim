@@ -3,9 +3,11 @@ package circuitsim.core.parts;
 import circuitsim.core.model.Component;
 import circuitsim.core.model.Point;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public record PartDef(String id, String name, String category, String prefix,
                       List<PinDef> pins, List<PropertyDef> properties, int[] bounds, int[][] dcPaths,
@@ -32,6 +34,35 @@ public record PartDef(String id, String name, String category, String prefix,
         int[][] copy = new int[dcPaths.length][];
         for (int i = 0; i < dcPaths.length; i++) copy[i] = dcPaths[i].clone();
         return copy;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return this == o || (o instanceof PartDef p
+                && sourceLike == p.sourceLike
+                && Objects.equals(id, p.id)
+                && Objects.equals(name, p.name)
+                && Objects.equals(category, p.category)
+                && Objects.equals(prefix, p.prefix)
+                && Objects.equals(pins, p.pins)
+                && Objects.equals(properties, p.properties)
+                && Arrays.equals(bounds, p.bounds)
+                && Arrays.deepEquals(dcPaths, p.dcPaths)
+                && Objects.equals(mainValue, p.mainValue)
+                && Objects.equals(builder, p.builder));
+    }
+
+    @Override
+    public int hashCode() {
+        int h = Objects.hash(id, name, category, prefix, pins, properties, sourceLike, mainValue, builder);
+        h = 31 * h + Arrays.hashCode(bounds);
+        return 31 * h + Arrays.deepHashCode(dcPaths);
+    }
+
+    @Override
+    public String toString() {
+        return "PartDef[id=" + id + ", name=" + name + ", category=" + category
+                + ", bounds=" + Arrays.toString(bounds) + ", dcPaths=" + Arrays.deepToString(dcPaths) + "]";
     }
 
     public boolean isDigital() {

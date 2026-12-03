@@ -49,8 +49,6 @@ public final class CompiledCircuit {
 
     public void reset() { simulator.reset(); }
 
-    public void solveOperatingPoint() throws SimulationException { simulator.solveOperatingPoint(); }
-
     public void step() throws SimulationException { simulator.step(settings.timeStep()); }
 
     public boolean isToggleable(String componentId) {

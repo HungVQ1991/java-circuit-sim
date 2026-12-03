@@ -54,12 +54,18 @@ public record Wire(List<Point> points) {
         List<Point> clean = new ArrayList<>();
         for (Point p : pts) {
             if (!clean.isEmpty() && clean.getLast().equals(p)) continue;
-            if (clean.size() >= 2) {
+            boolean cancelled = false;
+            while (clean.size() >= 2) {
                 Point a = clean.get(clean.size() - 2), b = clean.getLast();
                 boolean collinear = (a.x() == b.x() && b.x() == p.x()) || (a.y() == b.y() && b.y() == p.y());
-                if (collinear && onSegment(a, p, b)) clean.removeLast();
+                if (!collinear) break;
+                clean.removeLast();
+                if (a.equals(p)) {
+                    cancelled = true;
+                    break;
+                }
             }
-            clean.add(p);
+            if (!cancelled) clean.add(p);
         }
         return clean.size() < 2 ? null : new Wire(clean);
     }

@@ -143,6 +143,7 @@ public final class CircuitCompiler {
             boolean[] hasNonGroundAnalog = new boolean[n];
             List<Set<String>> netParts = new ArrayList<>();
             List<Set<String>> netDrivers = new ArrayList<>();
+            int[] netDriverCount = new int[n];
             for (int i = 0; i < n; i++) {
                 netParts.add(new LinkedHashSet<>());
                 netDrivers.add(new LinkedHashSet<>());
@@ -158,7 +159,10 @@ public final class CircuitCompiler {
                         isAnalog[net] = true;
                         if (!def.isGround() && !c.type().equals(Parts.VOLTAGE_PROBE)) hasNonGroundAnalog[net] = true;
                     }
-                    if (kind == PinDef.Kind.DIGITAL_OUT) netDrivers.get(net).add(c.id());
+                    if (kind == PinDef.Kind.DIGITAL_OUT) {
+                        netDrivers.get(net).add(c.id());
+                        netDriverCount[net]++;
+                    }
                     if (def.isGround()) isGround[net] = true;
                 }
             }
@@ -170,7 +174,7 @@ public final class CircuitCompiler {
                             "Keep analog and logic circuits separate.",
                             List.copyOf(netParts.get(net))));
                 }
-                if (netDrivers.get(net).size() > 1) {
+                if (netDriverCount[net] > 1) {
                     problems.add(Problem.warning(
                             "Several logic outputs drive the same wire (" + String.join(", ", netDrivers.get(net)) + ").",
                             "The wire shows X when they disagree. Use a tri-state buffer or separate the outputs.",

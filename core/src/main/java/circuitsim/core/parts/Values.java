@@ -53,7 +53,7 @@ public final class Values {
         if (Double.isNaN(v)) return "—";
         if (!Double.isFinite(v)) return v > 0 ? "∞" : "-∞";
         String u = unit == null ? "" : unit;
-        if (v == 0) return u.isEmpty() ? "0" : "0 " + u;
+        if (v == 0 || Math.abs(v) < 5e-18) return u.isEmpty() ? "0" : "0 " + u;
         double abs = Math.abs(v);
         int exp = (int) Math.floor(Math.log10(abs) / 3);
         exp = Math.max(-5, Math.min(4, exp));
