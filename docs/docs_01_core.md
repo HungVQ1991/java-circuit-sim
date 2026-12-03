@@ -33,3 +33,38 @@ Mũi tên trên diễn tả luồng dữ liệu. Điểm đặt breakpoint khi k
 | CompiledCircuit, Binding | Một luồng điều khiển phiên chạy | Element mang trạng thái riêng. Đổi công tắc lúc chạy không ghi ngược thuộc tính ban đầu. |
 | Problem, Result, Snapshot | Công bố qua bản sao cấu trúc | Result vẫn trỏ tới phiên chạy có thể thay đổi. Snapshot chụp số đo độc lập. |
 
+Không có khóa, kiểm tra thread hay transaction. `Circuit.copy()` đủ để tách danh sách nhờ các phần tử bất biến. Đọc đồng thời lúc `relocate` thay component từng phần có thể thấy dây cũ với chân mới. Với record chứa mảng như `PartDef` và `Snapshot`, `equals` mặc định so mảng theo tham chiếu. Dùng so sánh phần tử khi kiểm thử.
+
+## 3. Phân tích từng tệp và phương thức
+
+### `core/src/main/java/circuitsim/core/model/Point.java`
+
+- L3 · `public record Point(int x, int y)`
+- L4 · `public Point plus(int dx, int dy)`
+- L6 · `public Point rotate(int quarterTurns)`
+
+`plus` cộng từng tọa độ bằng int, không kiểm tra tràn. `rotate` lấy `floorMod(quarterTurns,4)`. Bốn kết quả lần lượt là $(x,y),(-y,x),(-x,-y),(y,-x)$. Lượt 0 trả chính đối tượng. Với trục y màn hình hướng xuống, lượt 1 quay thuận chiều kim đồng hồ.
+
+### `core/src/main/java/circuitsim/core/model/Component.java`
+
+- L8 · `public record Component(String id, String type, int x, int y, int rotation, Map<String, String> properties)`
+- L9 · `public Component`
+- L20 · `public String property(String key)`
+- L22 · `public Component withPosition(int nx, int ny)`
+- L24 · `public Component withRotation(int r)`
+- L26 · `public Component withProperty(String key, String value)`
+
+Constructor từ chối id null/trắng bằng `IllegalArgumentException`, yêu cầu type khác null, chuẩn hóa rotation kể cả âm. Sao chép theo thứ tự vào LinkedHashMap, cấm khóa và giá trị null rồi bọc chỉ đọc. Type lạ hoặc thuộc tính sai cú pháp vẫn tạo được. `property` trả null khi thiếu. `withPosition` và `withRotation` giữ các trường còn lại. `withProperty` chép map, đặt đè rồi qua constructor. Phải `replace` để thay bản ghi trong mạch.
+
+### `core/src/main/java/circuitsim/core/model/SimulationSettings.java`
+
+- L3 · `public record SimulationSettings(double timeStep, double stopTime, double speed)`
+- L4 · `public static final SimulationSettings DEFAULT = new SimulationSettings(10e-6, 0, 10e-3)`
+- L6 · `public SimulationSettings`
+
+Ba số đều hữu hạn. `timeStep` và `speed` dương, `stopTime` không âm. Mặc định $10^{-5}$ s mỗi bước, 0 nghĩa là không giới hạn dừng ở App, $0.01$ giây mô phỏng mỗi giây danh định. Không ép thời điểm dừng là bội của bước.
+
+### `core/src/main/java/circuitsim/core/model/Circuit.java`
+
+- L8 · `public final class Circuit`
+- L9 · `private final List<Component> components`

@@ -48,8 +48,13 @@ public final class Edits {
             }
             Component moved = change.apply(old);
             for (int p = 0; p < def.pins().size(); p++) {
-                pinMoves.computeIfAbsent(def.pinPosition(old, p), k -> new ArrayList<>())
-                        .add(def.pinPosition(moved, p));
+                Point from = def.pinPosition(old, p);
+                Point to = def.pinPosition(moved, p);
+                if (from.equals(to)) {
+                    stationaryPins.add(from);
+                } else {
+                    pinMoves.computeIfAbsent(from, k -> new ArrayList<>()).add(to);
+                }
             }
             c.components().set(i, moved);
         }
