@@ -118,3 +118,130 @@ final class AnalogSolverTest {
     @Test
     void halfWaveRectifierBlocksNegativeHalf() throws Exception {
         var v = new VoltageSource("V1", 1, 0, new Waveform.Sine(5, 50, 0));
+        AnalogSolver s = solver(3, v, new Diode("D1", 1, 2, 1e-14, 1), new Resistor("R1", 2, 0, 1000));
+        double dt = 1e-5, peak = 0, minimum = 0;
+        for (int k = 0; k < 2000; k++) {
+            s.advance(dt);
+            peak = Math.max(peak, s.voltage(2));
+            minimum = Math.min(minimum, s.voltage(2));
+        }
+        double expectedPeak = 5 - 0.025852 * Math.log(peak / 1000 / 1e-14 + 1);
+        assertWithin1Percent(expectedPeak, peak);
+        assertTrue(minimum > -1e-3, "negative half must be blocked, got " + minimum);
+    }
+
+    @Test
+    void nonInvertingAmplifier() throws Exception {
+        var v = new VoltageSource("V1", 1, 0, new Waveform.Dc(0.5));
+        var op = new OpAmp("U1", 1, 2, 3, 1e5, 15, -15);
+        AnalogSolver s = solver(4, v, op, new Resistor("Rf", 3, 2, 10_000), new Resistor("Rg", 2, 0, 10_000));
+        s.solveDc();
+        assertWithin1Percent(1.0, s.voltage(3));
+    }
+
+    @Test
+    void invertingAmplifierTransient() throws Exception {
+        var v = new VoltageSource("V1", 1, 0, new Waveform.Sine(1, 1000, 0));
+        var op = new OpAmp("U1", 0, 2, 3, 1e5, 15, -15);
+        AnalogSolver s = solver(4, v, op, new Resistor("Ri", 1, 2, 1000), new Resistor("Rf", 2, 3, 4700));
+        for (int k = 1; k <= 100; k++) {
+            s.advance(1e-5);
+            double vin = Math.sin(2 * Math.PI * 1000 * k * 1e-5);
+            assertEquals(-4.7 * vin, s.voltage(3), 0.047);
+        }
+    }
+
+    @Test
+    void opAmpSaturatesAtRails() throws Exception {
+        var v = new VoltageSource("V1", 1, 0, new Waveform.Dc(1));
+        var op = new OpAmp("U1", 1, 0, 2, 1e5, 5, 0);
+        AnalogSolver s = solver(3, v, op, new Resistor("RL", 2, 0, 10_000));
+        s.solveDc();
+        assertWithin1Percent(5, s.voltage(2));
+    }
+
+    @Test
+    void switchOpensAndCloses() throws Exception {
+        var v = new VoltageSource("V1", 1, 0, new Waveform.Dc(5));
+        var sw = new Switch("S1", 1, 2, false);
+        AnalogSolver s = solver(3, v, sw, new Resistor("R1", 2, 0, 1000));
+        s.solveDc();
+        assertEquals(0, s.voltage(2), 1e-3);
+        sw.setClosed(true);
+        s.advance(1e-6);
+        assertWithin1Percent(5, s.voltage(2));
+    }
+
+    @Test
+    void voltageSourceLoopIsReported() {
+        AnalogSolver s = solver(2,
+                new VoltageSource("V1", 1, 0, new Waveform.Dc(5)),
+                new VoltageSource("V2", 1, 0, new Waveform.Dc(3)));
+        SimulationException ex = assertThrows(SimulationException.class, s::solveDc);
+        assertTrue(ex.getMessage().contains("cannot be solved"));
+        assertTrue(ex.hint().contains("loop"));
+    }
+
+    @Test
+    void opAmpRecoversFromSaturation() throws Exception {
+        var v = new VoltageSource("V1", 1, 0, new Waveform.Dc(10));
+        var op = new OpAmp("U1", 1, 2, 3, 1e5, 15, -15);
+        AnalogSolver s = solver(4, v, op, new Resistor("Rf", 3, 2, 10_000), new Resistor("Rg", 2, 0, 10_000));
+        s.solveDc();
+        assertWithin1Percent(15.0, s.voltage(3));
+        v.setWaveform(new Waveform.Dc(1));
+        s.advance(1e-5);
+        assertWithin1Percent(2.0, s.voltage(3));
+    }
+
+    @Test
+    void diodeReverseBiasCurrentAndOpenSwitchHighDynamicRange() throws Exception {
+        var v = new VoltageSource("V1", 1, 0, new Waveform.Dc(-10));
+        var d = new Diode("D1", 1, 2, 1e-14, 1);
+        var r = new Resistor("R1", 2, 0, 1000);
+        var sw = new Switch("S1", 2, 3, false);
+        var r2 = new Resistor("R2", 3, 0, 1000);
+        AnalogSolver s = solver(4, v, d, r, sw, r2);
+        s.solveDc();
+        assertEquals(s.current(d), s.current(r) + s.current(sw), 1e-15);
+        var v2 = new VoltageSource("V2", 1, 0, new Waveform.Dc(5));
+        AnalogSolver s2 = solver(4, v2, new Diode("D2", 1, 2, 1e-14, 1), new Resistor("R3", 2, 0, 10),
+                new Switch("S2", 2, 3, false), new Resistor("R4", 3, 0, 1000));
+        s2.solveDc();
+        assertTrue(s2.voltage(2) > 3.5);
+    }
+
+    @Test
+    void inductorReportsInitialCurrentAtReset() {
+        var ind = new Inductor("L1", 1, 0, 1e-3, 0.25);
+        AnalogSolver s = solver(2, ind, new Resistor("R1", 1, 0, 10));
+        assertEquals(0.25, s.current(ind), 1e-12);
+    }
+
+    @Test
+    void positiveFeedbackSchmittTriggerSwitchesCleanly() throws Exception {
+        var vin = new VoltageSource("V1", 1, 0, new Waveform.Sine(3, 100, 0));
+        var op = new OpAmp("U1", 2, 0, 3, 1e5, 15, -15);
+        AnalogSolver s = solver(4, vin, op,
+                new Resistor("R1", 1, 2, 10_000),
+                new Resistor("Rf", 3, 2, 90_000),
+                new Resistor("RL", 3, 0, 10_000));
+        s.solveDc();
+        double min = s.voltage(3), max = s.voltage(3);
+        for (int k = 0; k < 200; k++) {
+            s.advance(5e-5);
+            min = Math.min(min, s.voltage(3));
+            max = Math.max(max, s.voltage(3));
+        }
+        assertTrue(max > 14.5 && min < -14.5, "expected full Schmitt switching, got [" + min + ", " + max + "]");
+    }
+
+    @Test
+    void failedLinearStepDoesNotAdvanceSolverTime() {
+        var s = solver(2,
+                new VoltageSource("V1", 1, 0, new Waveform.Dc(5)),
+                new VoltageSource("V2", 1, 0, new Waveform.Dc(3)));
+        assertThrows(SimulationException.class, () -> s.advance(1e-3));
+        assertEquals(0.0, s.time(), 0.0);
+    }
+}
