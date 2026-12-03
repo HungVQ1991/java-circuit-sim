@@ -418,3 +418,143 @@ final class SchematicCanvas extends Pane {
                 if (wirePoints == null) {
                     wirePoints = new ArrayList<>(List.of(gp));
                 } else {
+                    addRoute(gp);
+                    if (e.getClickCount() >= 2 || isConnectionPoint(gp)) finishWire();
+                }
+            }
+            case SELECT -> pressSelect(e, wx, wy, gp);
+        }
+        redraw();
+    }
+
+    private void pressSelect(MouseEvent e, double wx, double wy, Point gp) {
+        Point pin = pinNear(wx, wy);
+        if (pin != null) {
+            wirePoints = new ArrayList<>(List.of(pin));
+            wireByDrag = true;
+            return;
+        }
+        Component hit = hitComponent(wx, wy);
+        boolean toggleable = hit != null && (hit.type().equals("switch") || hit.type().equals("logic-switch"));
+        pendingToggle = toggleable && !e.isShiftDown() ? hit : null;
+        Wire wireHit = hit == null ? hitWire(wx, wy) : null;
+        if (hit != null || wireHit != null) {
+            Set<String> parts = new LinkedHashSet<>(doc.selectedParts());
+            Set<Wire> wires = new LinkedHashSet<>(doc.selectedWires());
+            boolean selected = hit != null ? parts.contains(hit.id()) : wires.contains(wireHit);
+            boolean deselected = false;
+            if (e.isShiftDown()) {
+                if (hit != null) {
+                    if (parts.remove(hit.id())) deselected = true;
+                    else parts.add(hit.id());
+                }
+                if (wireHit != null) {
+                    if (wires.remove(wireHit)) deselected = true;
+                    else wires.add(wireHit);
+                }
+            } else if (!selected) {
+                parts.clear();
+                wires.clear();
+                if (hit != null) parts.add(hit.id());
+                else wires.add(wireHit);
+            }
+            doc.select(parts, wires);
+            if (!deselected && (!parts.isEmpty() || !wires.isEmpty())) {
+                dragBase = doc.circuit().copy();
+                dragStart = gp;
+                lastDragDx = 0;
+                lastDragDy = 0;
+                dragging = false;
+                dragParts = parts;
+                dragWires = wires;
+            }
+        } else {
+            if (!e.isShiftDown()) doc.clearSelection();
+            band = new double[] {e.getX(), e.getY(), e.getX(), e.getY()};
+        }
+    }
+
+    private void dragged(MouseEvent e) {
+        Point gp = snap(e.getX(), e.getY());
+        mouseGrid = gp;
+        if (panning) {
+            if (spaceHeld) spacePanned = true;
+            panX += e.getX() - panMouseX;
+            panY += e.getY() - panMouseY;
+            panMouseX = e.getX();
+            panMouseY = e.getY();
+            redraw();
+            return;
+        }
+        if (wirePoints != null && wireByDrag) {
+            redraw();
+            return;
+        }
+        if (dragBase != null) {
+            int dx = gp.x() - dragStart.x(), dy = gp.y() - dragStart.y();
+            if (dx == lastDragDx && dy == lastDragDy) return;
+            lastDragDx = dx;
+            lastDragDy = dy;
+            dragging = true;
+            pendingToggle = null;
+            if (dx == 0 && dy == 0) {
+                doc.preview(dragBase);
+                doc.select(dragParts, dragWires);
+                return;
+            }
+            Circuit work = dragBase.copy();
+            Edits.move(work, dragParts, dragWires, dx, dy);
+            doc.preview(work);
+            Set<Wire> moved = new LinkedHashSet<>();
+            for (Wire w : dragWires) moved.add(w.translate(dx, dy));
+            doc.select(dragParts, moved);
+            return;
+        }
+        if (band != null) {
+            band[2] = e.getX();
+            band[3] = e.getY();
+            redraw();
+        }
+    }
+
+    private void released(MouseEvent e) {
+        Point gp = snap(e.getX(), e.getY());
+        if (panning && (e.getButton() == panButton || panButton == null)) {
+            panning = false;
+            panButton = null;
+            setCursor(spaceHeld ? Cursor.OPEN_HAND : toolCursor());
+            return;
+        }
+        if (e.getButton() != MouseButton.PRIMARY) return;
+        if (wirePoints != null && wireByDrag) {
+            if (!gp.equals(wirePoints.getFirst())) {
+                addRoute(gp);
+                finishWire();
+            } else {
+                wireByDrag = false;
+                tool = Tool.WIRE;
+                stickyWireTool = false;
+                setCursor(Cursor.CROSSHAIR);
+                toolListener.run();
+            }
+            redraw();
+            return;
+        }
+        if (dragBase != null) {
+            if (dragging && (lastDragDx != 0 || lastDragDy != 0)) {
+                doc.commit();
+            } else {
+                if (dragging) doc.preview(dragBase);
+                if (pendingToggle != null) toggle(pendingToggle);
+            }
+            dragBase = null;
+            dragging = false;
+            lastDragDx = 0;
+            lastDragDy = 0;
+            pendingToggle = null;
+        }
+        if (band != null) {
+            double x0 = worldX(Math.min(band[0], band[2])), x1 = worldX(Math.max(band[0], band[2]));
+            double y0 = worldY(Math.min(band[1], band[3])), y1 = worldY(Math.max(band[1], band[3]));
+            Set<String> parts = new LinkedHashSet<>(e.isShiftDown() ? doc.selectedParts() : Set.of());
+            Set<Wire> wires = new LinkedHashSet<>(e.isShiftDown() ? doc.selectedWires() : Set.of());
