@@ -558,3 +558,143 @@ final class SchematicCanvas extends Pane {
             double y0 = worldY(Math.min(band[1], band[3])), y1 = worldY(Math.max(band[1], band[3]));
             Set<String> parts = new LinkedHashSet<>(e.isShiftDown() ? doc.selectedParts() : Set.of());
             Set<Wire> wires = new LinkedHashSet<>(e.isShiftDown() ? doc.selectedWires() : Set.of());
+            for (Component c : doc.circuit().components()) {
+                int[] b = Parts.get(c.type()).worldBounds(c);
+                if (b[0] >= x0 && b[2] <= x1 && b[1] >= y0 && b[3] <= y1) parts.add(c.id());
+            }
+            for (Wire w : doc.circuit().wires()) {
+                if (w.points().stream().allMatch(p -> p.x() >= x0 && p.x() <= x1 && p.y() >= y0 && p.y() <= y1)) wires.add(w);
+            }
+            band = null;
+            doc.select(parts, wires);
+        }
+        redraw();
+    }
+
+    private void moved(MouseEvent e) {
+        mouseInside = true;
+        mouseGrid = snap(e.getX(), e.getY());
+        status.accept(describe(worldX(e.getX()), worldY(e.getY())));
+        if (tool != Tool.SELECT || wirePoints != null) redraw();
+    }
+
+    private void scrolled(ScrollEvent e) {
+        if (e.getDeltaY() == 0) return;
+        zoomAround(e.getX(), e.getY(), e.getDeltaY() > 0 ? 1.15 : 1 / 1.15);
+        e.consume();
+    }
+
+    private void keyPressed(KeyEvent e) {
+        if (e.isShortcutDown() || e.isAltDown()) return;
+        switch (e.getCode()) {
+            case ESCAPE -> {
+                if (!cancelOperation()) doc.clearSelection();
+                redraw();
+            }
+            case R -> rotateSelection();
+            case W -> beginWireTool();
+            case DELETE, BACK_SPACE -> deleteSelection();
+            case ENTER -> {
+                if (wirePoints != null) finishWire();
+            }
+            case LEFT -> moveSelection(-1, 0);
+            case RIGHT -> moveSelection(1, 0);
+            case UP -> moveSelection(0, -1);
+            case DOWN -> moveSelection(0, 1);
+            case PLUS, EQUALS, ADD -> zoomBy(1.25);
+            case MINUS, SUBTRACT -> zoomBy(1 / 1.25);
+            default -> {
+                return;
+            }
+        }
+        e.consume();
+    }
+
+    private CompiledCircuit liveCircuit() {
+        return sim.matches(doc.revision()) ? sim.compiled() : null;
+    }
+
+    private Symbols.Readings readings() {
+        CompiledCircuit cc = liveCircuit();
+        Snapshot s = sim.latest();
+        if (cc == null || s == null) return Symbols.NONE;
+        Connectivity con = cc.connectivity();
+        return new Symbols.Readings() {
+            public Logic logic(Component c, int pin) { return s.logic(con.netOf(c.id(), pin)); }
+
+            public double voltage(Component c, int pin) { return s.voltage(con.netOf(c.id(), pin)); }
+
+            public double current(String id) { return s.current(id); }
+
+            public Boolean switchOn(String id) { return s.switches().get(id); }
+        };
+    }
+
+    private String describe(double wx, double wy) {
+        CompiledCircuit cc = liveCircuit();
+        Snapshot s = sim.latest();
+        Component c = hitComponent(wx, wy);
+        Wire w = c == null ? hitWire(wx, wy) : null;
+        if (cc != null && s != null) {
+            if (w != null) {
+                int net = cc.connectivity().netOfWire(doc.circuit().wires().indexOf(w));
+                return describeNet(cc, s, net);
+            }
+            if (c != null) {
+                String text = c.id() + " — " + Parts.get(c.type()).name();
+                if (c.type().equals(Parts.VOLTAGE_PROBE)) {
+                    int net = cc.connectivity().netOf(c.id(), 0);
+                    return text + ": " + Values.format(s.voltage(net), "V");
+                }
+                if (c.type().equals(Parts.LAMP)) {
+                    Logic l = s.logic(cc.connectivity().netOf(c.id(), 0));
+                    return l == null ? text : text + ": logic " + l.symbol();
+                }
+                double i = s.current(c.id());
+                return Double.isNaN(i) ? text : text + ", current " + Values.format(i, "A");
+            }
+        }
+        if (c != null) {
+            return c.id() + " — " + Parts.get(c.type()).name()
+                    + (c.type().contains("switch") ? " (click to switch)" : "");
+        }
+        return switch (tool) {
+            case PLACE -> "Click to place. R rotates, Esc cancels, Shift+click places several.";
+            case WIRE -> "Click to add corners; click a pin or wire to finish. Esc cancels.";
+            default -> "Drag from a pin to draw a wire. Drag parts to move them. Scroll to zoom; hold Space and drag to pan.";
+        };
+    }
+
+    private static String describeNet(CompiledCircuit cc, Snapshot s, int net) {
+        String name = cc.netName(net);
+        Logic l = s.logic(net);
+        if (l != null) return "Wire on " + name + ": logic " + l.symbol();
+        double v = s.voltage(net);
+        return "Wire on node " + name + ": " + Values.format(v, "V");
+    }
+
+    @Override
+    protected void layoutChildren() {
+        if (canvas.getWidth() != getWidth() || canvas.getHeight() != getHeight()) {
+            canvas.setWidth(getWidth());
+            canvas.setHeight(getHeight());
+            redraw();
+        }
+    }
+
+    void redraw() {
+        GraphicsContext g = canvas.getGraphicsContext2D();
+        paint(g, canvas.getWidth(), canvas.getHeight(), zoom, panX, panY);
+    }
+
+    private void paint(GraphicsContext g, double width, double height, double zoom, double panX, double panY) {
+        double s = zoom * GRID;
+        g.setTransform(new Affine());
+        g.setFill(BACKGROUND);
+        g.fillRect(0, 0, width, height);
+        Circuit circuit = doc.circuit();
+        Symbols.Readings r = readings();
+        CompiledCircuit cc = liveCircuit();
+        Snapshot snap = cc == null ? null : sim.latest();
+
+        if (s >= 5) {
