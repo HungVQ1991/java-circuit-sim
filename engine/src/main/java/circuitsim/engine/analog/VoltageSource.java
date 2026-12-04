@@ -1,14 +1,18 @@
 package circuitsim.engine.analog;
 
+import java.util.Objects;
+
 public final class VoltageSource extends AnalogElement {
     private Waveform waveform;
 
     public VoltageSource(String name, int plus, int minus, Waveform waveform) {
         super(name, plus, minus);
-        this.waveform = waveform;
+        this.waveform = Objects.requireNonNull(waveform, "waveform");
     }
 
-    public void setWaveform(Waveform waveform) { this.waveform = waveform; }
+    public void setWaveform(Waveform waveform) {
+        this.waveform = Objects.requireNonNull(waveform, "waveform");
+    }
 
     @Override
     public int branchCount() { return 1; }

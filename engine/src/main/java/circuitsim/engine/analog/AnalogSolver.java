@@ -19,12 +19,20 @@ public final class AnalogSolver {
     private int worstRow = -1;
 
     public AnalogSolver(List<AnalogElement> elements, String[] nodeNames) {
+        if (nodeNames == null || nodeNames.length < 1) {
+            throw new IllegalArgumentException("At least a ground node is required");
+        }
         this.elements = List.copyOf(elements);
         this.nodeNames = nodeNames.clone();
         int nodes = nodeNames.length - 1;
         int branches = 0;
         boolean nl = false;
         for (AnalogElement e : this.elements) {
+            for (int node : e.n) {
+                if (node < 0 || node > nodes) {
+                    throw new IllegalArgumentException("Node index out of bounds for " + e.name() + ": " + node);
+                }
+            }
             if (e.branchCount() > 0) {
                 e.assignBranch(branches);
                 branches += e.branchCount();
@@ -62,21 +70,33 @@ public final class AnalogSolver {
     }
 
     public void solveDc() throws SimulationException {
+        boolean prevDc = st.dc;
+        double prevDt = st.dt;
+        double prevScale = st.sourceScale;
+        boolean accepted = false;
         st.dc = true;
         st.dt = 0;
         st.x = st.prev.clone();
         st.sourceScale = 1;
-        if (!newton(false)) {
-            st.x = new double[mna.size];
-            boolean ok = true;
-            for (int k = 1; k <= 10 && ok; k++) {
-                st.sourceScale = k / 10.0;
-                ok = newton(true);
+        try {
+            if (!newton(false)) {
+                st.x = new double[mna.size];
+                boolean ok = true;
+                for (int k = 1; k <= 10 && ok; k++) {
+                    st.sourceScale = k / 10.0;
+                    ok = newton(true);
+                }
+                if (!ok) throw lastFailure != null ? lastFailure : convergenceError("the DC operating point");
             }
-            st.sourceScale = 1;
-            if (!ok) throw lastFailure != null ? lastFailure : convergenceError("the DC operating point");
+            accept();
+            accepted = true;
+        } finally {
+            st.sourceScale = prevScale;
+            if (!accepted) {
+                st.dc = prevDc;
+                st.dt = prevDt;
+            }
         }
-        accept();
     }
 
     public void advance(double dt) throws SimulationException {
@@ -86,11 +106,12 @@ public final class AnalogSolver {
 
     private void advanceSegment(double dt, int depth) throws SimulationException {
         if (tryStep(dt)) return;
-        if (depth >= MAX_HALVINGS) {
+        double half = dt / 2;
+        if (depth >= MAX_HALVINGS || !(half > 0) || st.time + half == st.time) {
             throw lastFailure != null ? lastFailure : convergenceError("time " + String.format(Locale.ROOT, "%.4g s", st.time + dt));
         }
-        advanceSegment(dt / 2, depth + 1);
-        advanceSegment(dt / 2, depth + 1);
+        advanceSegment(half, depth + 1);
+        advanceSegment(half, depth + 1);
     }
 
     private boolean tryStep(double dt) throws SimulationException {
