@@ -118,3 +118,53 @@ Constructor rỗng dùng DEFAULT. Constructor đủ sao danh sách vào hai Arra
 
 `place` tra Parts, cấp tên theo prefix, lấy mặc định và append. `delete` loại tất cả ID và dây thuộc hai tập, có thể để dây cụt. Dây so theo chuỗi điểm có thứ tự nên hai dây giống hệt cùng bị chọn. `move` bỏ qua delta 0, còn lại truyền hai phép dịch. `rotate` tăng một lượt quanh gốc riêng của mỗi component, tập dây chọn rỗng.
 
+**Trình tự của relocate**
+
+1. Tính vị trí cũ của mọi chân. Ghi chân đứng yên vào `stationaryPins`, mỗi tọa độ di chuyển ánh xạ tới danh sách đích `pinMoves` theo thứ tự component và chân. Thay component ngay trong danh sách.
+2. Lưu tất cả đỉnh cũ vào `wireVertices`. Chỉ gọi `splitAt` cho dây không được chọn có đầu hoặc cuối bị kéo. Với từng đoạn, tìm đỉnh của dây khác theo phép so đối tượng `other != w` nằm hẳn bên trong, sắp theo $|x-x_a|+|y-y_a|$, cắt và dùng lại mỗi mốc làm đầu đoạn sau. Tại góc có sẵn, cắt nếu có chân cũ hoặc dây khác chứa góc. Chân đơn thuần giữa đoạn không tạo vết cắt.
+3. Dây chọn được biến đổi trọn vẹn. Dây không có đầu di chuyển được giữ và ghi vào `stationaryWires`. Nếu cả hai đầu có cùng `delta` (đích đầu tiên trừ gốc), dịch cả đoạn. Các trường hợp còn lại thay đầu tương ứng bằng đích đầu tiên, giữ điểm giữa rồi route, bỏ kết quả null.
+4. Khử trùng đích từng gốc. Nếu có chân đứng yên, đỉnh dây đứng yên, hoặc dây đứng yên đi qua **và** gốc là đỉnh dây cũ, nối gốc tới từng đích khác nó. Nếu không còn điểm neo và có nhiều đích, nối đích đầu với các đích sau. Cuối cùng clear rồi addAll. Thứ tự cầu nối phụ thuộc HashMap, không dùng nó làm định danh.
+
+Ví dụ dây (4,0)–(10,0) có nhánh tại (7,0). Kéo đầu trái xuống 2 tạo đoạn (4,2)→(7,2)→(7,0), giữ (7,0)→(10,0). Nếu bỏ bước tách, điểm gấp mới sẽ dời sang x=10 và mất nhánh. Thuật toán không tìm đường tránh vật cản. Đỉnh mới vẫn có thể chạm dây ngoài ý muốn.
+
+### `core/src/main/java/circuitsim/core/parts/PinDef.java`
+
+- L5 · `public record PinDef(String name, int x, int y, Kind kind)`
+- L6 · `public enum Kind`
+- L9 · `public boolean isDigital()`
+- L12 · `public Point offset()`
+- L14 · `static PinDef analog(String name, int x, int y)`
+- L16 · `static PinDef in(String name, int x, int y)`
+- L18 · `static PinDef out(String name, int x, int y)`
+
+`analog/in/out` là factory nội bộ lần lượt gán ANALOG, DIGITAL_IN, DIGITAL_OUT. `Kind.isDigital` đúng với hai loại sau. `offset` tạo Point cục bộ. Constructor mặc định không kiểm tra tên hoặc kind.
+
+### `core/src/main/java/circuitsim/core/parts/PropertyDef.java`
+
+- L5 · `public record PropertyDef(String key, String label, String defaultValue, String unit, Kind kind, List<String> choices)`
+- L6 · `public enum Kind`
+- L13 · `public PropertyDef`
+- L17 · `static PropertyDef number(String key, String label, String def, String unit)`
+- L21 · `static PropertyDef positive(String key, String label, String def, String unit)`
+- L25 · `static PropertyDef flag(String key, String label, boolean def)`
+- L29 · `static PropertyDef choice(String key, String label, List<String> choices)`
+- L33 · `public String validate(String text)`
+
+`number` nhận mọi số hữu hạn do Values đọc được, `positive` thêm điều kiện $v>0$. `flag` lưu mặc định dạng true/false. `choice` lấy phần tử đầu, danh sách rỗng gây lỗi. Tất cả sao choices. `validate` báo chuỗi lỗi nếu null, strip hai đầu, so BOOLEAN đúng chữ thường và CHOICE đúng chữ hoa/thường. Kiểu số chuyển lỗi parse thành thông báo. Trả null khi hợp lệ. Đơn vị chỉ phục vụ hiển thị.
+
+### `core/src/main/java/circuitsim/core/parts/Values.java`
+
+- L7 · `public final class Values`
+- L8 · `private static final Pattern NUMBER`
+- L12 · `private Values()`
+- L14 · `public static double parse(String text)`
+- L28 · `public static boolean hasUnit(String text)`
+- L34 · `private static double multiplier(String p)`
+- L50 · `private static final String[] PREFIXES = {"f", "p", "n", "µ", "m", "", "k", "M", "G", "T"}`
+- L52 · `public static String format(double v, String unit)`
+
+`NUMBER` buộc khớp toàn bộ bằng matches. Nhóm 1 cho dấu tùy chọn, số như 1., .5, 1.2 và số mũ e/E có thể kèm dấu. Nhóm 2 và 3 tùy chọn, có thể cách nhau bằng khoảng trắng.
+
+| Tiền tố của multiplier | f | p | n | u, µ, μ | m | k,K | M, meg, Meg, MEG | G | T |
+|---|---|---|---|---|---|---|---|---|---|
+| Lũy thừa của 10 | −15 | −12 | −9 | −6 | −3 | 3 | 6 | 9 | 12 |
