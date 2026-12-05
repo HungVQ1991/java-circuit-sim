@@ -68,3 +68,48 @@ Gấp từ Z theo thứ tự driver. Không ai lái thì net ở Z. Nhiều ngu�
 - L6 · `private final String name`
 - L7 · `final int[] inputs`
 - L8 · `final int[] outputs`
+- L9 · `private double delay`
+- L10 · `final Logic[] scheduled`
+- L11 · `final Logic[] driven`
+- L13 · `protected DigitalElement(String name, int[] inputs, int[] outputs, double delay)`
+- L23 · `public String name()`
+- L25 · `public double delay()`
+- L27 · `public void setDelay(double delay)`
+- L32 · `final void clearOutputs()`
+- L37 · `boolean isCombinational()`
+- L39 · `protected abstract void evaluate(DigitalSimulator sim)`
+- L41 · `protected void reset()`
+- L43 · `protected void start(DigitalSimulator sim)`
+- L45 · `protected void wake(DigitalSimulator sim)`
+- L47 · `protected final Logic in(DigitalSimulator sim, int i)`
+- L52 · `protected final void out(DigitalSimulator sim, int i, Logic v)`
+- L56 · `protected final void outImmediate(DigitalSimulator sim, int i, Logic v)`
+- L60 · `public Logic output(int i)`
+
+Constructor giữ name, clone hai mảng net, cấp scheduled và driven theo số output, gọi setDelay rồi clearOutputs. Hai mảng chỉ số có phạm vi package. Sửa outputs sau add làm bảng Driver mất đồng bộ. `name/delay` đọc cấu hình. `setDelay` nhận số hữu hạn ≥0, ném IllegalArgumentException nếu sai, không tự dời sự kiện cũ. `clearOutputs` fill cả hai mảng bằng Z.
+
+`isCombinational` mặc định false, `reset/wake` mặc định rỗng, `start` gọi `evaluate` trừ khi subclass thay thế. `in` trả X nếu net âm, còn lại đọc value rồi asInput. `out` dùng delay hiện tại, `outImmediate` dùng 0 nhưng cả hai đều phải qua queue. `output` đọc driven theo vị trí cục bộ, không xét driver khác. Subclass ngoài package không thể override đúng hook package-private isCombinational.
+
+### `engine/src/main/java/circuitsim/engine/digital/DigitalSimulator.java`
+
+- L10 · `public final class DigitalSimulator`
+- L11 · `private record Driver(DigitalElement element, int output)`
+- L13 · `private record Event(double time, long seq, DigitalElement element, int output, Logic value)`
+- L15 · `public int compareTo(Event o)`
+- L21 · `private static final int MAX_DELTA_CYCLES = 1000`
+- L23 · `private final Logic[] value`
+- L24 · `private final List<List<Driver>> drivers = new ArrayList<>()`
+- L25 · `private final List<DigitalElement> elements = new ArrayList<>()`
+- L26 · `private final PriorityQueue<Event> queue = new PriorityQueue<>()`
+- L27 · `private double time`
+- L28 · `private long seq`
+- L29 · `private boolean needsInit`
+- L30 · `private boolean zeroDelayMode`
+- L32 · `public DigitalSimulator(int netCount)`
+- L38 · `public int netCount()`
+- L40 · `public void add(DigitalElement e)`
+- L47 · `public void reset()`
+- L63 · `public double time()`
+- L65 · `public Logic value(int net)`
+- L67 · `public double nextEventTime()`
+- L71 · `void schedule(DigitalElement e, int output, Logic v, double delay)`
