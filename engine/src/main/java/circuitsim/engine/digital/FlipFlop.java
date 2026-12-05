@@ -1,5 +1,7 @@
 package circuitsim.engine.digital;
 
+import java.util.Objects;
+
 public final class FlipFlop extends DigitalElement {
     public enum Type { D, JK }
 
@@ -9,6 +11,7 @@ public final class FlipFlop extends DigitalElement {
 
     public FlipFlop(String name, Type type, int[] inputs, int q, int qBar, double delay) {
         super(name, inputs, new int[] {q, qBar}, delay);
+        Objects.requireNonNull(type, "type");
         if (inputs.length < (type == Type.JK ? 3 : 2)) {
             throw new IllegalArgumentException(type + " flip-flop requires at least " + (type == Type.JK ? 3 : 2) + " inputs");
         }

@@ -12,7 +12,7 @@ public final class Clock extends DigitalElement {
     }
 
     private void setFrequency(double frequency) {
-        if (!(frequency > 0) || !Double.isFinite(frequency)) {
+        if (!(frequency > 0) || !Double.isFinite(frequency) || !Double.isFinite(0.5 / frequency)) {
             throw new IllegalArgumentException("Frequency must be positive");
         }
         this.frequency = frequency;
@@ -51,7 +51,11 @@ public final class Clock extends DigitalElement {
 
     private void scheduleNext(DigitalSimulator sim) {
         halfCycles++;
-        sim.wakeAt(this, phaseOrigin + halfCycles * (0.5 / frequency));
+        double next = phaseOrigin + halfCycles * (0.5 / frequency);
+        if (!(next > sim.time()) || !Double.isFinite(next)) {
+            throw new IllegalArgumentException("Clock frequency is out of range for current time");
+        }
+        sim.wakeAt(this, next);
     }
 
     @Override

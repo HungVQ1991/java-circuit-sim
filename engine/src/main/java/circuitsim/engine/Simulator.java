@@ -28,13 +28,12 @@ public final class Simulator {
 
     public void step(double dt) throws SimulationException {
         if (!(dt > 0) || !Double.isFinite(dt)) throw new IllegalArgumentException("Time step must be positive");
-        double target = time + dt;
+        double nextTime = time + dt;
         if (analog != null) {
             analog.advance(dt);
-            time = analog.time();
-        } else {
-            time = target;
+            nextTime = analog.time();
         }
-        if (digital != null) digital.runUntil(time);
+        if (digital != null) digital.runUntil(nextTime);
+        time = nextTime;
     }
 }
