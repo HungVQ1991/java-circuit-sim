@@ -33,3 +33,38 @@ Nếu không có analog, Simulator tự cộng dt. Vòng phản hồi trong hìn
 | Đầu vào cổng | in(sim,i) | Lúc evaluate, Z chuyển X |
 
 `Driver` ghép tham chiếu element với **vị trí output nội bộ**. `Event` giữ thời gian tuyệt đối, số thứ tự, element, vị trí output và Logic. Wake dùng output −1 và value null. Khác với `outputs[i] == -1`, trường hợp sau chỉ nói chân i không được nối ra net. Record bất biến nhưng element bên trong thay đổi được.
+
+Mỗi simulator có danh sách element theo thứ tự add, danh sách driver cho từng net, mảng value và một PriorityQueue. Các tham chiếu này final, nội dung thay đổi. `time`, `seq`, `needsInit` và `zeroDelayMode` thuộc phiên. Không có khóa. Hoàn thành add trước reset, thực hiện set, poke, runUntil, snapshot trên cùng luồng. Không chia sẻ cùng element giữa hai simulator vì scheduled, driven và bộ nhớ FF nằm trong element.
+
+## 3. Phân tích từng tệp và phương thức
+
+### `engine/src/main/java/circuitsim/engine/digital/Logic.java`
+
+- L3 · `public enum Logic`
+- L4 · `LOW('0'), HIGH('1'), X('X'), Z('Z')`
+- L6 · `private final char symbol`
+- L8 · `Logic(char symbol)`
+- L10 · `public char symbol()`
+- L12 · `public static Logic of(boolean high)`
+- L14 · `public Logic asInput()`
+- L16 · `public Logic not()`
+- L24 · `public boolean isKnown()`
+- L26 · `public static Logic resolve(Logic a, Logic b)`
+
+Enum gắn `symbol` lần lượt 0,1,X,Z cho LOW,HIGH,X,Z. `of` đổi boolean, `isKnown` chỉ nhận LOW/HIGH. `asInput` giữ nguyên ngoại trừ Z→X. `not` đảo hai mức biết, còn lại X. `resolve` tổng hợp hai driver cùng trọng số theo bảng sau.
+
+| a \ b | LOW | HIGH | X | Z |
+|---|---|---|---|---|
+| LOW | LOW | X | X | LOW |
+| HIGH | X | HIGH | X | HIGH |
+| X | X | X | X | X |
+| Z | LOW | HIGH | X | Z |
+
+Gấp từ Z theo thứ tự driver. Không ai lái thì net ở Z. Nhiều nguồn cùng mức vẫn cho mức ấy. X không thể bị một nguồn mạnh hơn lấn át vì mô hình không có cường độ lái. Tách bước resolve khỏi asInput để dấu Z vẫn hiện được trên dây.
+
+### `engine/src/main/java/circuitsim/engine/digital/DigitalElement.java`
+
+- L5 · `public abstract class DigitalElement`
+- L6 · `private final String name`
+- L7 · `final int[] inputs`
+- L8 · `final int[] outputs`

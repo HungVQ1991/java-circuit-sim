@@ -219,4 +219,15 @@ final class DigitalSimulatorTest {
         clk.setFrequency(1, sim);
         assertEquals(1e-6 + 0.5, sim.nextEventTime(), 1e-9);
     }
+
+    @Test
+    void validatesBoundsAndTargetTimes() {
+        DigitalSimulator sim = new DigitalSimulator(2);
+        assertThrows(IndexOutOfBoundsException.class, () -> sim.add(new LogicInput("I1", 5, false)));
+        assertThrows(IndexOutOfBoundsException.class, () -> sim.add(new Gate("G1", Gate.Type.NOT, new int[] {4}, 0, 1e-9)));
+        assertThrows(IllegalArgumentException.class, () -> sim.runUntil(Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> new Clock("C1", 0, Double.MIN_VALUE));
+        assertThrows(NullPointerException.class, () -> new Gate("G2", null, new int[] {0}, 1, 0));
+        assertThrows(NullPointerException.class, () -> new FlipFlop("F1", null, new int[] {0, 1}, 0, 1, 0));
+    }
 }
