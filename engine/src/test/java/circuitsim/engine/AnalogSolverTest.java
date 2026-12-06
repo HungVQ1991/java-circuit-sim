@@ -244,4 +244,12 @@ final class AnalogSolverTest {
         assertThrows(SimulationException.class, () -> s.advance(1e-3));
         assertEquals(0.0, s.time(), 0.0);
     }
+
+    @Test
+    void invalidNodesAndNullWaveformAreRejected() {
+        assertThrows(IllegalArgumentException.class, () -> new AnalogSolver(List.of(), new String[0]));
+        assertThrows(IllegalArgumentException.class, () -> solver(2, new Resistor("R1", 0, 5, 100)));
+        assertThrows(IllegalArgumentException.class, () -> solver(2, new Resistor("R1", -1, 1, 100)));
+        assertThrows(NullPointerException.class, () -> new VoltageSource("V1", 1, 0, null));
+    }
 }
