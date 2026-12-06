@@ -123,3 +123,128 @@ public final class MainController {
         startTimers();
         Platform.runLater(() -> {
             canvas.fit();
+            canvas.requestFocus();
+        });
+    }
+
+    @FXML
+    private void onToggleRun() {
+        toggleRun();
+    }
+
+    @FXML
+    private void onReset() {
+        sim.reset("Stopped — values back to their initial state");
+        shownSnapshot = null;
+        showProblems(CircuitCompiler.check(doc.circuit()));
+    }
+
+    @FXML
+    private void onNewCircuit() {
+        sim.reset(null);
+        shownSnapshot = null;
+        canvas.selectTool();
+        doc.load(new Circuit());
+        canvas.fit();
+    }
+
+    @FXML
+    private void onWireTool() {
+        if (wireButton.isSelected()) canvas.beginWireTool();
+        else canvas.selectTool();
+    }
+
+    @FXML
+    private void onRotate() {
+        canvas.rotateSelection();
+    }
+
+    @FXML
+    private void onDelete() {
+        canvas.deleteSelection();
+    }
+
+    @FXML
+    private void onCheck() {
+        showProblems(CircuitCompiler.check(doc.circuit()));
+    }
+
+    @FXML
+    private void onToggleVoltages() {
+        canvas.setShowVoltages(voltagesButton.isSelected());
+    }
+
+    @FXML
+    private void onZoomOut() {
+        canvas.zoomBy(1 / 1.25);
+    }
+
+    @FXML
+    private void onZoomIn() {
+        canvas.zoomBy(1.25);
+    }
+
+    @FXML
+    private void onFit() {
+        canvas.fit();
+    }
+
+    private void toggleRun() {
+        if (sim.state() == SimulationController.State.RUNNING) {
+            sim.pause();
+        } else {
+            if (!sim.isActive()) shownSnapshot = null;
+            sim.run(doc.circuit(), doc.revision());
+        }
+    }
+
+    private void simulationStateChanged(SimulationController.State state, String message, List<Problem> list) {
+        stateLabel.setText(switch (state) {
+            case RUNNING -> "● Running";
+            case PAUSED -> "❚❚ Paused";
+            case FAILED -> "✖ Stopped by an error";
+            case STOPPED -> "■ Stopped";
+        });
+        runButton.setText(state == SimulationController.State.RUNNING ? "❚❚ Pause" : "▶ Run");
+        status.setText(message);
+        boolean errors = list.stream().anyMatch(Problem::isError);
+        if (state == SimulationController.State.FAILED || errors) {
+            showProblems(list);
+            bottomTabs.getSelectionModel().select(problemsTab);
+        } else if (state == SimulationController.State.RUNNING || state == SimulationController.State.PAUSED) {
+            showProblems(list);
+        }
+        if (state == SimulationController.State.STOPPED || state == SimulationController.State.FAILED) {
+            timeLabel.setText(state == SimulationController.State.FAILED ? timeLabel.getText() : "t = 0 s");
+            canvas.redraw();
+            propertiesController.refreshReadings();
+        }
+    }
+
+    private void startTimers() {
+        uiTimer = new AnimationTimer() {
+            @Override
+            public void handle(long now) {
+                sim.tick();
+                Snapshot s = sim.latest();
+                if (s != shownSnapshot) {
+                    shownSnapshot = s;
+                    canvas.redraw();
+                    propertiesController.refreshReadings();
+                    if (s != null) timeLabel.setText("t = " + Values.format(s.time(), "s"));
+                }
+            }
+        };
+        uiTimer.start();
+    }
+
+    private void documentChanged(Document.Change change, String componentId) {
+        switch (change) {
+            case STRUCTURE -> {
+                if (sim.state() != SimulationController.State.STOPPED) {
+                    sim.reset("Circuit changed — simulation reset. Press Run to start again.");
+                    shownSnapshot = null;
+                }
+                showProblems(CircuitCompiler.check(doc.circuit()));
+                propertiesController.rebuild();
+            }
