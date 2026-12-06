@@ -38,3 +38,58 @@ Hàng node diễn tả KCL. Dòng dương quy ước rời chân thứ nhất sa
 | Bộ nhớ | Thời điểm ghi | Rủi ro nếu dùng sai |
 |---|---|---|
 | `mna.a`, `mna.b` | Xóa và đóng góp lại mỗi vòng | LU sửa a tại chỗ. Muốn xem ma trận gốc phải dừng trước solve. |
+| `st.x` | Nghiệm đoán trước stamp, thay bằng rhs sau solve | Có thể là nghiệm thử thất bại. |
+| `st.prev` | Clone x trong accept | Được dùng để đọc điện áp công khai và khởi tạo lần thử tiếp. |
+| `vHist/iHist/solvedClosed` | reset và accept | Là lịch sử vật lý. Không cập nhật trong từng lần tuyến tính hóa. |
+| `vdLast/crossings/snaps` | Trong quá trình Newton | Là lịch sử thuật toán cục bộ, khởi tạo lại ở iteration 0. |
+
+Không có đồng bộ. Đặc biệt `AnalogSolver.current` tạm đổi st.x ngay trong thao tác đọc. Không giải và đo từ hai luồng. Danh sách sao nông, element giữ branch gán bởi solver và lịch sử riêng. Dùng cùng instance trong hai solver có thể đổi branch của solver trước.
+
+## 3. Phân tích từng tệp và phương thức
+
+### `engine/src/main/java/circuitsim/engine/analog/AnalogElement.java`
+
+- L3 · `public abstract class AnalogElement`
+- L4 · `private final String name`
+- L5 · `protected final int[] n`
+- L6 · `protected int branch = -1`
+- L8 · `protected AnalogElement(String name, int... nodes)`
+- L13 · `public String name()`
+- L15 · `public int[] nodes()`
+- L17 · `public int branchCount()`
+- L19 · `final void assignBranch(int first)`
+- L21 · `public abstract void stamp(Mna m, AnalogState s)`
+- L23 · `public boolean isNonlinear()`
+- L25 · `public void accept(AnalogState s)`
+- L27 · `public void reset()`
+- L29 · `public abstract double current(AnalogState s)`
+
+Constructor lưu name, clone nodes vào n. `nodes` clone khi trả, `name` đọc tên. Không kiểm tra miền node. `branch` khởi tạo −1, `branchCount` mặc định 0, `assignBranch` ghi chỉ số nhánh đầu tiên do solver cấp. Không tự cộng N trước khi truyền cho branchRow. `isNonlinear` mặc định false. `stamp` đóng góp ma trận tại nghiệm đoán, `accept` mặc định rỗng, `reset` mặc định rỗng, `current` bắt buộc định nghĩa chiều dòng. Cờ phi tuyến và số nhánh được đọc khi dựng solver nên phải ổn định trong suốt phiên.
+
+### `engine/src/main/java/circuitsim/engine/analog/AnalogState.java`
+
+- L3 · `public final class AnalogState`
+- L4 · `final int nodes`
+- L5 · `double time`
+- L6 · `double dt`
+- L7 · `boolean dc = true`
+- L8 · `double sourceScale = 1`
+- L9 · `boolean limited`
+- L10 · `int iteration`
+- L11 · `double[] x`
+- L12 · `double[] prev`
+- L14 · `AnalogState(int nodes, int size)`
+- L20 · `public double time()`
+- L22 · `public double dt()`
+- L24 · `public boolean isDc()`
+- L26 · `public double sourceScale()`
+- L28 · `public int iteration()`
+- L30 · `public double v(int node)`
+- L32 · `public double branch(int b)`
+- L34 · `public void markLimited()`
+
+Constructor cấp hai mảng riêng dài size, giữ nodes final. time, dt, dc, sourceScale, limited, iteration, x và prev là trường package có thể ghi. Ban đầu dc=true và sourceScale=1. `time/dt/isDc/sourceScale/iteration` trả trực tiếp trạng thái của lần thử. `v(0)` trả 0, `v(k)` đọc x[k−1], `branch(b)` đọc x[N+b]. `markLimited` bật cờ chung. Một element giới hạn điện áp là đủ để cả vòng chưa được chấp nhận.
+
+### `engine/src/main/java/circuitsim/engine/analog/Mna.java`
+
+- L5 · `public final class Mna`
