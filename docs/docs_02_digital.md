@@ -113,3 +113,48 @@ Constructor giữ name, clone hai mảng net, cấp scheduled và driven theo s�
 - L65 · `public Logic value(int net)`
 - L67 · `public double nextEventTime()`
 - L71 · `void schedule(DigitalElement e, int output, Logic v, double delay)`
+- L80 · `public void wakeAt(DigitalElement e, double t)`
+- L88 · `public void poke(DigitalElement e)`
+- L90 · `public void settleOperatingPoint() throws SimulationException`
+- L99 · `public void runUntil(double t) throws SimulationException`
+- L115 · `private void drainDeltaCyclesAt(double now, boolean initializing) throws SimulationException`
+- L128 · `private void deltaCycle(boolean initializing)`
+
+Constructor cấp netCount ô Z và từng danh sách rỗng. `netCount` là độ dài mảng. `add` append element rồi add Driver cho mọi output có net ≥0. Không kiểm tra trùng, không tự gọi start. Net dương vượt biên làm lỗi sau khi elements đã thay đổi. `value` truy cập thẳng, `time` đọc đồng hồ, `nextEventTime` peek thời gian nhỏ nhất hoặc dương vô cực.
+
+**Khởi tạo hai pha**
+
+1. `reset` đưa time và seq về 0, needsInit=true, zeroDelayMode=false, xóa queue và fill Z. Với từng element gọi clearOutputs rồi reset. Sau khi tất cả đã reset mới start các phần tử không tổ hợp. Giá trị yêu cầu lúc này có thể đang chờ ngay tại 0.
+2. `runUntil` lần đầu tắt needsInit và gọi `drainDeltaCyclesAt(time,true)` để nguồn và FF định mức. Lúc này các cổng tổ hợp không được evaluate qua nhánh anyChanged. Sau đó start toàn bộ cổng tổ hợp đúng một lượt. Chúng có thể thấy Z ở các tầng chưa lan truyền. Những sự kiện mới đi qua vòng xử lý thường.
+
+**Thứ tự và hủy sự kiện.** `Event.compareTo` dùng Double.compare(time, o.time) rồi Long.compare(seq, o.seq) theo hợp đồng `Comparable<Event>` của Event, số seq tăng trước khi chèn. Không gom gần đúng theo epsilon. `schedule` thực hiện theo đúng thứ tự sau:
+
+1. Nếu yêu cầu giống scheduled thì trả ngay, giữ nguyên hạn cũ.
+2. Ghi yêu cầu mới, xóa bằng removeIf tất cả event có đúng cùng instance và output. Không xóa wake.
+3. Nếu mức mới đã bằng driven thì dừng. Đây là cơ chế lọc xung ngắn theo trễ quán tính.
+4. Chèn event tại $t+d$, với $d=0$ khi zeroDelayMode, ngược lại dùng delay đã truyền. Không sửa driven tại đây.
+
+Ví dụ BUFFER đã lái LOW, delay 10 ns. Yêu cầu HIGH lúc 20 ns tạo event 30 ns. Trở về LOW lúc 25 ns xóa event đó, driven vốn LOW nên không cần chèn gì. Nếu chỉ gọi setDelay lúc 25 ns rồi lặp yêu cầu HIGH thì mốc 30 ns vẫn giữ. Tại biên đúng 30 ns, kết quả phụ thuộc lô nào đã được poll.
+
+`wakeAt` yêu cầu t hữu hạn và t≥time, xóa wake cũ của cùng instance trước khi enqueue. Mỗi element chỉ có một lịch wake. `poke` gọi evaluate đồng bộ, không tự drain. `settleOperatingPoint` bật zeroDelayMode trong try, chạy đến time hiện tại rồi tắt trong finally. Nó chỉ tác động các lần schedule mới, không kéo những event tương lai đã xếp về hiện tại và không buộc toàn bộ cổng tính lại.
+
+**Từ một timestamp đến điểm ổn định.** Sau khởi tạo, `runUntil(t)` lặp khi peek.time ≤ t, lấy now từ queue, tăng time bằng max rồi drain tại now với initializing=false. Cuối cùng time=max(time,t), kể cả khi queue rỗng. Mục tiêu quá khứ không tua ngược. API không kiểm tra trực tiếp t hữu hạn, NaN có thể làm hỏng time và vô cực có thể khiến clock chạy mãi.
+
+`drainDeltaCyclesAt` đặt cycles=0 cho mỗi lần gọi. Mỗi vòng còn sự kiện ≤now tăng biến đếm **trước** khi chạy. `MAX_DELTA_CYCLES = 1000` cho phép 1000 lô. Lần 1001 ném SimulationException với culprit là tên element ở đầu queue. Giới hạn đếm lô, không đếm số event. Một chuỗi đủ sâu không có phản hồi cũng có thể vượt ngưỡng. Bộ đếm khởi tạo độc lập với pha thường tại cùng t.
+
+`deltaCycle` lấy thời điểm nhỏ nhất hiện có, rồi:
+
+1. Poll toàn bộ event đến mốc đó. Ghi các output vào driven, gom wake theo thứ tự poll.
+2. Tính lại **mọi** net từ Z qua drivers, so với value cũ và đặt anyChanged nếu ít nhất một net đổi.
+3. Gọi wake trên danh sách đã gom. Event sinh ra ở bước này phải chờ lô kế tiếp dù delay bằng 0.
+4. Nếu anyChanged, evaluate toàn bộ element theo thứ tự add, bỏ qua cổng tổ hợp trong pha khởi tạo. Một phần tử vừa wake vẫn có thể được evaluate lại. schedule loại yêu cầu lặp.
+
+Vì cả lô được resolve trước khi đọc, D và CLK cùng đổi trong một lô thì FF đọc D mới. Hai thay đổi cùng thời gian thực nhưng thuộc hai delta có thể cho kết quả khác. Nếu hai driver đổi mà mức tổng hợp vẫn X, không có evaluate do net đó. Với Q event chờ, N net, D driver, E element, P tổng input được đọc và k event poll, chi phí cơ bản mỗi lô là $O(k\log(Q+1)+N+D)$ cộng $O(E+P)$ khi có thay đổi. Mỗi removeIf còn quét tuyến tính Q. Không có danh sách fan-out để chỉ đánh thức cổng liên quan.
+
+### `engine/src/main/java/circuitsim/engine/digital/LogicInput.java`
+
+- L3 · `public final class LogicInput extends DigitalElement`
+- L4 · `private final boolean initial`
+- L5 · `private boolean high`
+- L7 · `public LogicInput(String name, int output, boolean initial)`
+- L13 · `public boolean isHigh()`
