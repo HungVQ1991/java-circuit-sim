@@ -218,3 +218,53 @@ Sao pins/properties, clone bounds và từng hàng dcPaths ở đầu vào và a
 ### `core/src/main/java/circuitsim/core/parts/Parts.java`
 
 - L35 · `public final class Parts`
+- L36 · `public static final String GROUND = "ground"`
+- L37 · `public static final String VOLTAGE_PROBE = "voltage-probe"`
+- L38 · `public static final String AMMETER = "ammeter"`
+- L39 · `public static final String LAMP = "lamp"`
+- L40 · `public static final String LED = "led"`
+- L42 · `public static final Map<String, Double> LED_COLORS`
+- L45 · `private static final Map<String, PartDef> BY_ID = new LinkedHashMap<>()`
+- L46 · `private static final int[][] TWO_PIN_PATH = {{0, 1}}`
+- L47 · `private static final int[][] NO_PATH = {}`
+- L48 · `private static final int[] TWO_PIN_BOUNDS = {0, -1, 4, 1}`
+- L50 · `private Parts()`
+- L52 · `public static Collection<PartDef> all()`
+- L54 · `public static Optional<PartDef> find(String id)`
+- L56 · `public static PartDef get(String id)`
+- L62 · `private static void register(PartDef d)`
+- L66 · `private static Binding fixed(AnalogElement e)`
+- L68 · `public AnalogElement measured()`
+- L72 · `private static Binding twoPinSource(BuildContext ctx, Function<BuildContext, Waveform> waveform)`
+- L78 · `private static Binding gate(BuildContext ctx, Gate.Type type, int inputs)`
+- L85 · `private static final double LED_CURRENT_AT_VF = 0.01`
+- L86 · `private static final double LED_EXP_ARG_AT_VF = 30`
+- L88 · `private static double ledEmission(String color)`
+- L93 · `private static double ledSaturationCurrent()`
+- L97 · `static { … }`
+- L151 · `public AnalogElement measured()`
+- L152 · `public boolean toggleable()`
+- L153 · `public boolean isOn()`
+- L154 · `public void toggle(Simulator sim)`
+- L215 · `public boolean toggleable()`
+- L216 · `public boolean isOn()`
+- L217 · `public void toggle(Simulator sim)`
+
+`BY_ID` là LinkedHashMap riêng. `register` put rồi ném IllegalStateException nếu trùng khi khởi tạo lớp. `all` là view chỉ đọc theo thứ tự đăng ký, `find` trả Optional, `get` ném IllegalArgumentException nếu thiếu. `fixed` chỉ override measured. `twoPinSource` tạo VoltageSource bằng waveform factory, add rồi fixed. `gate` dùng các chân đầu làm input và chân ngay sau làm output. Bảng dùng dấu ★ chỉ mainValue, + sau khóa nghĩa là POSITIVE. Các chân đôi mặc định ở (0,0),(4,0), bounds [0,−1,4,1]. Đường DC 01 nghĩa là `{{0,1}}`. Ký hiệu ∅ tương ứng NO_PATH.
+
+| ID / prefix | Chân theo thứ tự và thuộc tính | Builder và đường DC |
+|---|---|---|
+| resistor / R | a,b · resistance+ 1k Ω ★ | Resistor, 01 |
+| capacitor / C | a,b · capacitance+ 1u F ★, initialVoltage 0 V | Capacitor, ∅ |
+| inductor / L | a,b · inductance+ 1m H ★, initialCurrent 0 A | Inductor, 01 |
+| dc-voltage / V | +,− · voltage 5 V ★ | Waveform.Dc, 01, sourceLike |
+| ac-voltage / V | +,− · amplitude+ 1 V, frequency+ 1k Hz ★, offset 0 V | Waveform.Sine theo thứ tự trên, 01, sourceLike |
+| ground / GND | gnd(0,0), [−1,0,1,2] | NONE, 0 nối −1 |
+| switch / S | a,b · closed false | Switch, 01 kể cả khi mở. measured và isOn đọc s, toggle đảo setClosed |
+| diode / D | anode,cathode · is+ 10f A, n+ 1 | Diode, 01 |
+| led / D | anode,cathode · color ★ mặc định red | Diode, 01 |
+| opamp / U | +(0,−1), −(0,1), out(4,0), [0,−2,4,2] · gain+ 100k, vPos 15 V, vNeg −15 V | OpAmp, chỉ 2 nối −1 |
+| ammeter / A | in,out | VoltageSource Dc(0), 01, sourceLike |
+| voltage-probe / P | in(0,0), [0,−2,2,0] | NONE, ∅ |
+| and, or, xor / G | A(0,−1), B(0,1), Y(4,0), [0,−2,4,2] | Gate theo Type, hai input |
+| not, buffer / G | A,Y | Gate một input |
