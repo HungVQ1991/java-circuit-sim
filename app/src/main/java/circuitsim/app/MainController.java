@@ -27,6 +27,7 @@ import javafx.scene.control.TreeView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
@@ -41,6 +42,8 @@ public final class MainController {
     private SchematicCanvas canvas;
     private Snapshot shownSnapshot;
     private boolean spaceDown;
+    private boolean stopped;
+    private long lastFrameNs;
     private AnimationTimer uiTimer;
 
     @FXML private Button runButton;
@@ -130,6 +133,7 @@ public final class MainController {
     @FXML
     private void onToggleRun() {
         toggleRun();
+        canvas.requestFocus();
     }
 
     @FXML
@@ -137,6 +141,7 @@ public final class MainController {
         sim.reset("Stopped — values back to their initial state");
         shownSnapshot = null;
         showProblems(CircuitCompiler.check(doc.circuit()));
+        canvas.requestFocus();
     }
 
     @FXML
@@ -146,47 +151,56 @@ public final class MainController {
         canvas.selectTool();
         doc.load(new Circuit());
         canvas.fit();
+        canvas.requestFocus();
     }
 
     @FXML
     private void onWireTool() {
         if (wireButton.isSelected()) canvas.beginWireTool();
         else canvas.selectTool();
+        canvas.requestFocus();
     }
 
     @FXML
     private void onRotate() {
         canvas.rotateSelection();
+        canvas.requestFocus();
     }
 
     @FXML
     private void onDelete() {
         canvas.deleteSelection();
+        canvas.requestFocus();
     }
 
     @FXML
     private void onCheck() {
         showProblems(CircuitCompiler.check(doc.circuit()));
+        canvas.requestFocus();
     }
 
     @FXML
     private void onToggleVoltages() {
         canvas.setShowVoltages(voltagesButton.isSelected());
+        canvas.requestFocus();
     }
 
     @FXML
     private void onZoomOut() {
         canvas.zoomBy(1 / 1.25);
+        canvas.requestFocus();
     }
 
     @FXML
     private void onZoomIn() {
         canvas.zoomBy(1.25);
+        canvas.requestFocus();
     }
 
     @FXML
     private void onFit() {
         canvas.fit();
+        canvas.requestFocus();
     }
 
     private void toggleRun() {
@@ -222,10 +236,13 @@ public final class MainController {
     }
 
     private void startTimers() {
+        lastFrameNs = 0;
         uiTimer = new AnimationTimer() {
             @Override
             public void handle(long now) {
-                sim.tick();
+                double elapsedSec = lastFrameNs == 0 ? 0.016 : Math.min(0.05, Math.max(0.0, (now - lastFrameNs) / 1e9));
+                lastFrameNs = now;
+                sim.tick(elapsedSec);
                 Snapshot s = sim.latest();
                 if (s != shownSnapshot) {
                     shownSnapshot = s;
@@ -248,3 +265,68 @@ public final class MainController {
                 showProblems(CircuitCompiler.check(doc.circuit()));
                 propertiesController.rebuild();
             }
+            case PROPERTY -> {
+                if (sim.state() != SimulationController.State.STOPPED) {
+                    sim.reset("Circuit changed — simulation reset. Press Run to start again.");
+                    shownSnapshot = null;
+                }
+                propertiesController.refreshValues();
+                showProblems(CircuitCompiler.check(doc.circuit()));
+            }
+            case SELECTION -> propertiesController.rebuild();
+        }
+        canvas.redraw();
+    }
+
+    private void showProblems(List<Problem> list) {
+        problems.getSelectionModel().clearSelection();
+        problems.getItems().setAll(list);
+        long errors = list.stream().filter(Problem::isError).count();
+        problemsTab.setText(list.isEmpty() ? "Problems" : "Problems (" + list.size() + ")");
+        Set<String> ids = new LinkedHashSet<>();
+        for (Problem p : list) ids.addAll(p.componentIds());
+        canvas.setHighlighted(ids);
+        if (errors > 0) problemsTab.setStyle("-fx-font-weight: bold;");
+        else problemsTab.setStyle("");
+    }
+
+    void shutdown() {
+        if (stopped) return;
+        stopped = true;
+        if (uiTimer != null) {
+            uiTimer.stop();
+            uiTimer = null;
+        }
+        if (sim != null) sim.shutdown();
+    }
+
+    private static final class ProblemCell extends ListCell<Problem> {
+        @Override
+        protected void updateItem(Problem p, boolean empty) {
+            super.updateItem(p, empty);
+            if (empty || p == null) {
+                setGraphic(null);
+                setText(null);
+                return;
+            }
+            Label kind = new Label(p.isError() ? "✖ Error" : "⚠ Warning");
+            kind.getStyleClass().add(p.isError() ? "problem-error" : "problem-warning");
+            kind.setMinWidth(80);
+            Label message = new Label(p.message());
+            message.setWrapText(true);
+            Label hint = new Label(p.hint());
+            hint.getStyleClass().add("muted");
+            hint.setWrapText(true);
+            boolean hasHint = p.hint() != null && !p.hint().isBlank();
+            hint.setManaged(hasHint);
+            hint.setVisible(hasHint);
+            VBox text = new VBox(message, hint);
+            text.setMinWidth(0);
+            HBox.setHgrow(text, Priority.ALWAYS);
+            HBox row = new HBox(8, kind, text);
+            row.setPadding(new Insets(2));
+            setGraphic(row);
+            setText(null);
+        }
+    }
+}
