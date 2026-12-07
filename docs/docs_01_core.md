@@ -168,3 +168,53 @@ Ví dụ dây (4,0)–(10,0) có nhánh tại (7,0). Kéo đầu trái xuống 2
 | Tiền tố của multiplier | f | p | n | u, µ, μ | m | k,K | M, meg, Meg, MEG | G | T |
 |---|---|---|---|---|---|---|---|---|---|
 | Lũy thừa của 10 | −15 | −12 | −9 | −6 | −3 | 3 | 6 | 9 | 12 |
+
+`parse` bác null/trắng, sai cú pháp hoặc kết quả không hữu hạn sau nhân. Underflow về 0 vẫn hợp lệ với NUMBER. Đơn vị gồm ohm/Ohm/OHM có thể thêm s thường, Ω/Ω, Hz/hz/HZ và F,H,V,A,S hai dạng hoa thường. `hasUnit` chỉ kiểm tra nhóm 3, không thử độ hữu hạn. `10f` là femto, `10uf` là microfarad. `5V` vẫn qua kiểm tra giá trị điện trở vì không kiểm tra thứ nguyên.
+
+`format` xử lý trước NaN thành —, vô cực thành ±∞ (dương in ∞), 0 chỉ thêm đơn vị nếu có. Còn lại $e=\mathrm{clamp}(\lfloor\log_{10}|v|/3\rfloor,-5,4)$, $s=v/1000^e$. Nếu $|s|\ge999.5$ và e<4, tăng e rồi tính lại. Dùng Locale.ROOT, 0 chữ số thập phân từ 99.95, 1 từ 9.995, còn lại 2. Ghép `PREFIXES[e+5]` và unit (null thành rỗng), thêm khoảng cách khi hậu tố khác rỗng. Định dạng làm tròn nên không dùng để lưu trạng thái.
+
+### `core/src/main/java/circuitsim/core/parts/PartDef.java`
+
+- L10 · `public record PartDef(String id, String name, String category, String prefix, List<PinDef> pins, List<PropertyDef> properties, int[] bounds, int[][] dcPaths, boolean sourceLike, String mainValue, Builder builder)`
+- L14 · `public interface Builder`
+- L15 · `Binding build(BuildContext ctx)`
+- L18 · `public PartDef`
+- L28 · `public int[] bounds()`
+- L31 · `public int[][] dcPaths()`
+- L37 · `public boolean isDigital()`
+- L41 · `public PropertyDef property(String key)`
+- L45 · `public Map<String, String> defaultProperties()`
+- L51 · `public Point pinPosition(Component c, int i)`
+- L56 · `public int[] worldBounds(Component c)`
+- L64 · `public boolean isGround()`
+
+Sao pins/properties, clone bounds và từng hàng dcPaths ở đầu vào và accessor. `property` lấy khóa đầu hoặc null, `defaultProperties` trả map mới theo thứ tự khai báo. `isDigital` đòi ít nhất một chân số và không có chân analog. `isGround` so ID. `pinPosition` tính $P=C+R_r p$. `worldBounds` quay hai góc đối diện, lấy min/max từng trục rồi dịch, đúng vì chỉ quay bội 90°. Không kiểm tra độ dài bounds, chỉ số dcPaths hay mainValue. `Builder.build` trả Binding và có thể thêm element qua context.
+
+### `core/src/main/java/circuitsim/core/parts/BuildContext.java`
+
+- L6 · `public interface BuildContext`
+- L7 · `String name()`
+- L9 · `int node(int pin)`
+- L11 · `int net(int pin)`
+- L13 · `double number(String key)`
+- L15 · `boolean flag(String key)`
+- L17 · `String text(String key)`
+- L19 · `void add(AnalogElement e)`
+- L21 · `void add(DigitalElement e)`
+
+`name` trả ID instance. `node/net` nhận **chỉ số chân** từ 0, trả chỉ số analog/digital. `text/number/flag` đọc khóa trong cùng component. Hai overload `add` đăng ký element theo miền. Việc trả Binding riêng không tự đăng ký element.
+
+### `core/src/main/java/circuitsim/core/parts/Binding.java`
+
+- L6 · `public interface Binding`
+- L7 · `Binding NONE = new Binding() {}`
+- L9 · `default AnalogElement measured()`
+- L11 · `default boolean toggleable()`
+- L13 · `default void toggle(Simulator sim)`
+- L15 · `default boolean isOn()`
+
+`NONE` là đối tượng dùng chung với `measured` null, `toggleable/isOn` false, `toggle` rỗng. Binding có đo phải trả đúng instance đã add. Binding công tắc đóng trên instance đó để các lần đọc phản ánh cùng phiên.
+
+### `core/src/main/java/circuitsim/core/parts/Parts.java`
+
+- L35 · `public final class Parts`
