@@ -158,3 +158,48 @@ Vì cả lô được resolve trước khi đọc, D và CLK cùng đổi trong 
 - L5 · `private boolean high`
 - L7 · `public LogicInput(String name, int output, boolean initial)`
 - L13 · `public boolean isHigh()`
+- L15 · `public void set(DigitalSimulator sim, boolean high)`
+- L21 · `protected void reset()`
+- L24 · `protected void evaluate(DigitalSimulator sim)`
+
+Nguồn không input, một output, delay khởi tạo 0. `initial` final giữ cấu hình, `high` là mức người dùng yêu cầu. `set` ghi high rồi poke, `isHigh` đọc ngay high. `reset` khôi phục initial. `evaluate` gọi out với Logic.of(high). Sau set, muốn đọc dây mới phải runUntil(time).
+
+### `engine/src/main/java/circuitsim/engine/digital/Clock.java`
+
+- L3 · `public final class Clock extends DigitalElement`
+- L4 · `private double frequency`
+- L5 · `private boolean high`
+- L6 · `private double phaseOrigin`
+- L7 · `private long halfCycles`
+- L9 · `public Clock(String name, int output, double frequency)`
+- L14 · `public final void setFrequency(double frequency)`
+- L21 · `public void setFrequency(double frequency, DigitalSimulator sim)`
+- L31 · `protected void reset()`
+- L38 · `protected void start(DigitalSimulator sim)`
+- L46 · `protected void wake(DigitalSimulator sim)`
+- L52 · `private void scheduleNext(DigitalSimulator sim)`
+- L58 · `protected void evaluate(DigitalSimulator sim)`
+
+Cũng không input, một output delay mặc định 0. Constructor gọi `setFrequency(double)` yêu cầu hữu hạn và dương. Overload một tham số chỉ đổi frequency. Overload có sim đổi frequency trước, nếu sim khác null thì neo phaseOrigin vào sim.time(), đặt halfCycles=0 và scheduleNext, giữ high. `reset` đặt high=false, phaseOrigin và halfCycles bằng 0 nhưng giữ tần số hiện hành. `start` neo lại tại giờ simulator, evaluate mức hiện hành và đặt lịch. `wake` đảo high, evaluate rồi đặt lịch. `evaluate` dùng out nên thay delay kế thừa có thể trì hoãn cạnh.
+
+`scheduleNext` tăng long halfCycles trước khi đặt
+
+$$
+t_k=t_{\mathrm{origin}}+k(0.5/f),\quad k=1,2,\ldots
+$$
+
+Tính từ mốc cố định hạn chế sai số cộng dồn. Với 1 kHz, wake đầu tại 0.5 ms. Lô wake đảo high, lô tiếp tại cùng thời điểm mới cập nhật net, sau đó FF có thể phát Q trễ. Tần số cực lớn ở thời gian lớn có thể cho cùng timestamp do độ phân giải double. Tần số quá nhỏ có thể làm thời điểm wake vô cực và bị từ chối.
+
+### `engine/src/main/java/circuitsim/engine/digital/Gate.java`
+
+- L3 · `public final class Gate extends DigitalElement`
+- L4 · `public enum Type`
+- L6 · `private final Type type`
+- L8 · `public Gate(String name, Type type, int[] inputs, int output, double delay)`
+- L18 · `boolean isCombinational()`
+- L21 · `protected void evaluate(DigitalSimulator sim)`
+- L27 · `public static Logic compute(Type type, Logic... v)`
+- L37 · `private static Logic and(Logic[] v)`
+- L46 · `private static Logic or(Logic[] v)`
+- L55 · `private static Logic xor(Logic[] v)`
+
