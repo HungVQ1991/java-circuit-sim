@@ -16,6 +16,7 @@ import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
@@ -229,7 +230,7 @@ final class SchematicCanvas extends Pane {
     }
 
     private Point pinNear(double wx, double wy) {
-        double tol = Math.max(0.35, 6 / scale());
+        double tol = Math.min(0.45, Math.max(0.35, 6 / scale()));
         for (Component c : doc.circuit().components()) {
             PartDef def = Parts.get(c.type());
             for (int i = 0; i < def.pins().size(); i++) {
@@ -369,11 +370,13 @@ final class SchematicCanvas extends Pane {
     private Cursor toolCursor() { return tool == Tool.SELECT ? Cursor.DEFAULT : Cursor.CROSSHAIR; }
 
     boolean setSpaceHeld(boolean held) {
-        boolean panned = spacePanned;
+        boolean panned = spacePanned || dragBase != null || band != null;
         spaceHeld = held;
         spacePanned = false;
-        if (!panning) setCursor(held ? Cursor.OPEN_HAND : toolCursor());
-        if (!held && panning) {
+        if (!panning && dragBase == null && band == null) {
+            setCursor(held ? Cursor.OPEN_HAND : toolCursor());
+        }
+        if (!held && panning && panButton == MouseButton.PRIMARY) {
             panning = false;
             panButton = null;
             setCursor(toolCursor());
@@ -498,7 +501,7 @@ final class SchematicCanvas extends Pane {
             dragging = true;
             pendingToggle = null;
             if (dx == 0 && dy == 0) {
-                doc.preview(dragBase);
+                doc.preview(dragBase.copy());
                 doc.select(dragParts, dragWires);
                 return;
             }
@@ -544,7 +547,6 @@ final class SchematicCanvas extends Pane {
             if (dragging && (lastDragDx != 0 || lastDragDy != 0)) {
                 doc.commit();
             } else {
-                if (dragging) doc.preview(dragBase);
                 if (pendingToggle != null) toggle(pendingToggle);
             }
             dragBase = null;
@@ -558,3 +560,319 @@ final class SchematicCanvas extends Pane {
             double y0 = worldY(Math.min(band[1], band[3])), y1 = worldY(Math.max(band[1], band[3]));
             Set<String> parts = new LinkedHashSet<>(e.isShiftDown() ? doc.selectedParts() : Set.of());
             Set<Wire> wires = new LinkedHashSet<>(e.isShiftDown() ? doc.selectedWires() : Set.of());
+            for (Component c : doc.circuit().components()) {
+                int[] b = Parts.get(c.type()).worldBounds(c);
+                if (b[0] >= x0 && b[2] <= x1 && b[1] >= y0 && b[3] <= y1) parts.add(c.id());
+            }
+            for (Wire w : doc.circuit().wires()) {
+                if (w.points().stream().allMatch(p -> p.x() >= x0 && p.x() <= x1 && p.y() >= y0 && p.y() <= y1)) wires.add(w);
+            }
+            band = null;
+            doc.select(parts, wires);
+        }
+        redraw();
+    }
+
+    private void moved(MouseEvent e) {
+        mouseInside = true;
+        mouseGrid = snap(e.getX(), e.getY());
+        status.accept(describe(worldX(e.getX()), worldY(e.getY())));
+        if (tool != Tool.SELECT || wirePoints != null) redraw();
+    }
+
+    private void scrolled(ScrollEvent e) {
+        if (e.getDeltaY() == 0) return;
+        zoomAround(e.getX(), e.getY(), e.getDeltaY() > 0 ? 1.15 : 1 / 1.15);
+        e.consume();
+    }
+
+    private void keyPressed(KeyEvent e) {
+        if (e.isShortcutDown() || e.isAltDown()) return;
+        if (dragBase != null && e.getCode() != KeyCode.ESCAPE) return;
+        switch (e.getCode()) {
+            case ESCAPE -> {
+                if (!cancelOperation()) doc.clearSelection();
+                redraw();
+            }
+            case R -> rotateSelection();
+            case W -> beginWireTool();
+            case DELETE, BACK_SPACE -> deleteSelection();
+            case ENTER -> {
+                if (wirePoints != null) finishWire();
+            }
+            case LEFT -> moveSelection(-1, 0);
+            case RIGHT -> moveSelection(1, 0);
+            case UP -> moveSelection(0, -1);
+            case DOWN -> moveSelection(0, 1);
+            case PLUS, EQUALS, ADD -> zoomBy(1.25);
+            case MINUS, SUBTRACT -> zoomBy(1 / 1.25);
+            default -> {
+                return;
+            }
+        }
+        e.consume();
+    }
+
+    private CompiledCircuit liveCircuit() {
+        return sim.matches(doc.revision()) ? sim.compiled() : null;
+    }
+
+    private Symbols.Readings readings() {
+        CompiledCircuit cc = liveCircuit();
+        Snapshot s = sim.latest();
+        if (cc == null || s == null) return Symbols.NONE;
+        Connectivity con = cc.connectivity();
+        return new Symbols.Readings() {
+            public Logic logic(Component c, int pin) { return s.logic(con.netOf(c.id(), pin)); }
+
+            public double voltage(Component c, int pin) { return s.voltage(con.netOf(c.id(), pin)); }
+
+            public double current(String id) { return s.current(id); }
+
+            public Boolean switchOn(String id) { return s.switches().get(id); }
+        };
+    }
+
+    private String describe(double wx, double wy) {
+        CompiledCircuit cc = liveCircuit();
+        Snapshot s = sim.latest();
+        Component c = hitComponent(wx, wy);
+        Wire w = c == null ? hitWire(wx, wy) : null;
+        if (cc != null && s != null) {
+            if (w != null) {
+                int net = cc.connectivity().netOfWire(doc.circuit().wires().indexOf(w));
+                return describeNet(cc, s, net);
+            }
+            if (c != null) {
+                String text = c.id() + " — " + Parts.get(c.type()).name();
+                if (c.type().equals(Parts.VOLTAGE_PROBE)) {
+                    int net = cc.connectivity().netOf(c.id(), 0);
+                    return text + ": " + Values.format(s.voltage(net), "V");
+                }
+                if (c.type().equals(Parts.LAMP)) {
+                    Logic l = s.logic(cc.connectivity().netOf(c.id(), 0));
+                    return l == null ? text : text + ": logic " + l.symbol();
+                }
+                double i = s.current(c.id());
+                return Double.isNaN(i) ? text : text + ", current " + Values.format(i, "A");
+            }
+        }
+        if (c != null) {
+            return c.id() + " — " + Parts.get(c.type()).name()
+                    + (c.type().contains("switch") ? " (click to switch)" : "");
+        }
+        return switch (tool) {
+            case PLACE -> "Click to place. R rotates, Esc cancels, Shift+click places several.";
+            case WIRE -> "Click to add corners; click a pin or wire to finish. Esc cancels.";
+            default -> "Drag from a pin to draw a wire. Drag parts to move them. Scroll to zoom; hold Space and drag to pan.";
+        };
+    }
+
+    private static String describeNet(CompiledCircuit cc, Snapshot s, int net) {
+        String name = cc.netName(net);
+        Logic l = s.logic(net);
+        if (l != null) return "Wire on " + name + ": logic " + l.symbol();
+        double v = s.voltage(net);
+        return "Wire on node " + name + ": " + Values.format(v, "V");
+    }
+
+    @Override
+    protected void layoutChildren() {
+        if (canvas.getWidth() != getWidth() || canvas.getHeight() != getHeight()) {
+            canvas.setWidth(getWidth());
+            canvas.setHeight(getHeight());
+            redraw();
+        }
+    }
+
+    void redraw() {
+        GraphicsContext g = canvas.getGraphicsContext2D();
+        paint(g, canvas.getWidth(), canvas.getHeight(), zoom, panX, panY);
+    }
+
+    private void paint(GraphicsContext g, double width, double height, double zoom, double panX, double panY) {
+        double s = zoom * GRID;
+        g.setTransform(new Affine());
+        g.setFill(BACKGROUND);
+        g.fillRect(0, 0, width, height);
+        Circuit circuit = doc.circuit();
+        Symbols.Readings r = readings();
+        CompiledCircuit cc = liveCircuit();
+        Snapshot snap = cc == null ? null : sim.latest();
+
+        if (s >= 5) {
+            g.setFill(GRID_DOT);
+            int step = s < 10 ? 2 : 1;
+            int gx0 = Math.floorDiv((int) Math.floor(-panX / s), step) * step;
+            int gx1 = (int) Math.ceil((width - panX) / s);
+            int gy0 = Math.floorDiv((int) Math.floor(-panY / s), step) * step;
+            int gy1 = (int) Math.ceil((height - panY) / s);
+            double dot = Math.max(1, zoom * 1.2);
+            for (int gx = gx0; gx <= gx1; gx += step) {
+                for (int gy = gy0; gy <= gy1; gy += step) {
+                    g.fillRect(gx * s + panX - dot / 2, gy * s + panY - dot / 2, dot, dot);
+                }
+            }
+        }
+
+        Connectivity con = connectivity();
+        List<Wire> wires = circuit.wires();
+        g.setLineCap(javafx.scene.shape.StrokeLineCap.ROUND);
+        for (int i = 0; i < wires.size(); i++) {
+            Wire w = wires.get(i);
+            Color color = WIRE;
+            double width2 = 2;
+            if (snap != null) {
+                Logic l = snap.logic(cc.connectivity().netOfWire(i));
+                if (l == Logic.HIGH) {
+                    color = Symbols.HIGH;
+                    width2 = 3;
+                } else if (l == Logic.X) {
+                    color = Symbols.UNKNOWN;
+                }
+            }
+            if (doc.isSelected(w)) color = SELECTED;
+            g.setStroke(color);
+            g.setLineWidth(Math.max(1, width2 * zoom * 0.8));
+            g.setLineDashes(snap != null && snap.logic(cc.connectivity().netOfWire(i)) == Logic.Z ? new double[] {4, 4} : null);
+            List<Point> pts = w.points();
+            double[] xs = new double[pts.size()], ys = new double[pts.size()];
+            for (int k = 0; k < pts.size(); k++) {
+                xs[k] = pts.get(k).x() * s + panX;
+                ys[k] = pts.get(k).y() * s + panY;
+            }
+            g.strokePolyline(xs, ys, xs.length);
+        }
+        g.setLineDashes((double[]) null);
+        g.setFill(WIRE);
+        double jr = Math.max(3, 3.5 * zoom);
+        for (Point p : con.junctions()) g.fillOval(p.x() * s + panX - jr, p.y() * s + panY - jr, 2 * jr, 2 * jr);
+
+        Set<Connectivity.PinRef> loose = con.unconnectedPins();
+        for (Component c : circuit.components()) {
+            boolean selected = doc.isSelected(c.id());
+            boolean problem = highlighted.contains(c.id());
+            Color ink = selected ? SELECTED : problem ? PROBLEM : INK;
+            drawPart(g, c, r, ink, s, panX, panY, 1);
+            if (problem || selected) {
+                int[] b = Parts.get(c.type()).worldBounds(c);
+                g.setStroke(problem ? PROBLEM : SELECTED);
+                g.setLineWidth(1.5);
+                g.setLineDashes(5, 4);
+                g.strokeRect((b[0] - 0.4) * s + panX, (b[1] - 0.4) * s + panY, (b[2] - b[0] + 0.8) * s, (b[3] - b[1] + 0.8) * s);
+                g.setLineDashes((double[]) null);
+            }
+            PartDef def = Parts.get(c.type());
+            for (int i = 0; i < def.pins().size(); i++) {
+                Point p = def.pinPosition(c, i);
+                double px = p.x() * s + panX, py = p.y() * s + panY, pr = Math.max(2.5, 2.5 * zoom);
+                if (loose.contains(new Connectivity.PinRef(c.id(), i))) {
+                    g.setStroke(PROBLEM);
+                    g.setLineWidth(1.2);
+                    g.strokeOval(px - pr, py - pr, 2 * pr, 2 * pr);
+                }
+            }
+            drawCaption(g, c, r, ink, s, panX, panY);
+        }
+
+        if (showVoltages && snap != null) drawNodeVoltages(g, cc, snap, s, panX, panY);
+
+        if (tool == Tool.PLACE && placeType != null && mouseInside) {
+            Component ghost = new Component("?", placeType, mouseGrid.x(), mouseGrid.y(), placeRotation, Parts.get(placeType).defaultProperties());
+            drawPart(g, ghost, Symbols.NONE, SELECTED, s, panX, panY, 0.55);
+        }
+        if (wirePoints != null) {
+            List<Point> pts = new ArrayList<>(wirePoints);
+            Point last = pts.getLast();
+            if (!last.equals(mouseGrid)) {
+                if (last.x() != mouseGrid.x() && last.y() != mouseGrid.y()) pts.add(new Point(mouseGrid.x(), last.y()));
+                pts.add(mouseGrid);
+            }
+            g.setStroke(SELECTED);
+            g.setLineWidth(Math.max(1, 2 * zoom * 0.8));
+            g.setLineDashes(6, 4);
+            double[] xs = new double[pts.size()], ys = new double[pts.size()];
+            for (int k = 0; k < pts.size(); k++) {
+                xs[k] = pts.get(k).x() * s + panX;
+                ys[k] = pts.get(k).y() * s + panY;
+            }
+            g.strokePolyline(xs, ys, xs.length);
+            g.setLineDashes((double[]) null);
+            g.setFill(SELECTED);
+            g.fillOval(mouseGrid.x() * s + panX - 4, mouseGrid.y() * s + panY - 4, 8, 8);
+        }
+        if (tool == Tool.WIRE && wirePoints == null && mouseInside) {
+            g.setStroke(SELECTED);
+            g.setLineWidth(1.5);
+            g.strokeOval(mouseGrid.x() * s + panX - 5, mouseGrid.y() * s + panY - 5, 10, 10);
+        }
+        if (band != null) {
+            g.setStroke(SELECTED);
+            g.setFill(SELECTED.deriveColor(0, 1, 1, 0.08));
+            g.setLineWidth(1);
+            double x = Math.min(band[0], band[2]), y = Math.min(band[1], band[3]);
+            double w = Math.abs(band[2] - band[0]), h = Math.abs(band[3] - band[1]);
+            g.fillRect(x, y, w, h);
+            g.strokeRect(x, y, w, h);
+        }
+        if (circuit.components().isEmpty() && circuit.wires().isEmpty()) {
+            g.setFill(Color.web("#7a8291"));
+            g.setFont(Font.font(15));
+            g.setTextAlign(TextAlignment.CENTER);
+            g.setTextBaseline(VPos.CENTER);
+            g.fillText("Click a part on the left, then click here to place it.",
+                    width / 2, height / 2);
+        }
+    }
+
+    private static void drawPart(GraphicsContext g, Component c, Symbols.Readings r, Color ink,
+                                 double s, double panX, double panY, double alpha) {
+        g.save();
+        g.setGlobalAlpha(alpha);
+        g.translate(c.x() * s + panX, c.y() * s + panY);
+        g.scale(s, s);
+        g.rotate(c.rotation() * 90);
+        Symbols.draw(g, c, r, ink);
+        g.restore();
+    }
+
+    private static void drawCaption(GraphicsContext g, Component c, Symbols.Readings r, Color ink,
+                                    double s, double panX, double panY) {
+        if (c.type().equals(Parts.GROUND)) return;
+        int[] b = Parts.get(c.type()).worldBounds(c);
+        String text = Symbols.caption(c, r);
+        g.setFill(ink);
+        g.setFont(Font.font(Math.max(9, 0.75 * s)));
+        g.setTextBaseline(VPos.BOTTOM);
+        if (b[2] - b[0] >= b[3] - b[1]) {
+            g.setTextAlign(TextAlignment.CENTER);
+            g.fillText(text, (b[0] + b[2]) / 2.0 * s + panX, (b[1] - 0.15) * s + panY);
+        } else {
+            g.setTextAlign(TextAlignment.LEFT);
+            g.setTextBaseline(VPos.CENTER);
+            g.fillText(text, (b[2] + 0.4) * s + panX, (b[1] + b[3]) / 2.0 * s + panY);
+        }
+    }
+
+    private void drawNodeVoltages(GraphicsContext g, CompiledCircuit cc, Snapshot snap, double s, double panX, double panY) {
+        Set<Integer> done = new HashSet<>();
+        List<Wire> wires = doc.circuit().wires();
+        double fontSize = Math.max(9, 0.65 * s);
+        g.setFont(Font.font(fontSize));
+        g.setTextAlign(TextAlignment.LEFT);
+        g.setTextBaseline(VPos.BOTTOM);
+        for (int i = 0; i < wires.size(); i++) {
+            int net = cc.connectivity().netOfWire(i);
+            if (!cc.isAnalog(net) || !done.add(net) || "ground".equals(cc.netName(net))) continue;
+            Point a = wires.get(i).points().get(0), b = wires.get(i).points().get(1);
+            double x = (a.x() + b.x()) / 2.0 * s + panX + 3, y = (a.y() + b.y()) / 2.0 * s + panY - 2;
+            String text = Values.format(snap.voltage(net), "V");
+            double boxH = fontSize * 1.25;
+            double boxW = text.length() * fontSize * 0.62 + 4;
+            g.setFill(Color.rgb(255, 255, 255, 0.8));
+            g.fillRect(x - 2, y - boxH, boxW, boxH);
+            g.setFill(Color.web("#6b4fbb"));
+            g.fillText(text, x, y);
+        }
+    }
+}

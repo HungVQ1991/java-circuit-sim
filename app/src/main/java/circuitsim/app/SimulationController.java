@@ -64,20 +64,24 @@ final class SimulationController {
         if (!isActive() || compiled == null) return;
         try {
             compiled.toggle(componentId);
+            latest = compiled.snapshot();
         } catch (SimulationException e) {
             fail(e);
-            return;
+        } catch (RuntimeException e) {
+            fail(unexpected(e));
         }
-        latest = compiled.snapshot();
     }
 
     void shutdown() { reset(null); }
 
-    void tick() {
+    void tick() { tick(TICK_MS / 1000.0); }
+
+    void tick(double elapsedSec) {
         if (state != State.RUNNING || compiled == null) return;
+        double stepSec = Double.isFinite(elapsedSec) && elapsedSec > 0 ? Math.min(elapsedSec, 0.05) : 0;
         CompiledCircuit cc = compiled;
         double dt = cc.settings().timeStep();
-        double slice = cc.settings().speed() * TICK_MS / 1000.0;
+        double slice = cc.settings().speed() * stepSec;
         targetTime = Math.min(targetTime + slice, cc.time() + Math.max(dt * 2, slice * 4));
         double stop = cc.settings().stopTime();
         if (stop > 0) targetTime = Math.min(targetTime, stop);
@@ -86,6 +90,7 @@ final class SimulationController {
             while (cc.time() < targetTime - dt * 1e-6 && System.nanoTime() - start < BUDGET_NS) {
                 cc.step();
             }
+            latest = cc.snapshot();
         } catch (SimulationException e) {
             fail(e);
             return;
@@ -93,7 +98,6 @@ final class SimulationController {
             fail(unexpected(e));
             return;
         }
-        latest = cc.snapshot();
         if (stop > 0 && cc.time() >= stop - dt * 1e-6) {
             setState(State.PAUSED, "Reached the stop time");
         }
@@ -116,7 +120,7 @@ final class SimulationController {
 
     private static SimulationException unexpected(RuntimeException e) {
         return new SimulationException("The simulation stopped unexpectedly: " + e,
-                "Reset and try again; please report this with your circuit file.", null);
+                "Check the circuit, reset, and try again.", null);
     }
 
     private void fail(SimulationException e) {
