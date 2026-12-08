@@ -16,6 +16,7 @@ import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
@@ -229,7 +230,7 @@ final class SchematicCanvas extends Pane {
     }
 
     private Point pinNear(double wx, double wy) {
-        double tol = Math.max(0.35, 6 / scale());
+        double tol = Math.min(0.45, Math.max(0.35, 6 / scale()));
         for (Component c : doc.circuit().components()) {
             PartDef def = Parts.get(c.type());
             for (int i = 0; i < def.pins().size(); i++) {
@@ -369,11 +370,13 @@ final class SchematicCanvas extends Pane {
     private Cursor toolCursor() { return tool == Tool.SELECT ? Cursor.DEFAULT : Cursor.CROSSHAIR; }
 
     boolean setSpaceHeld(boolean held) {
-        boolean panned = spacePanned;
+        boolean panned = spacePanned || dragBase != null || band != null;
         spaceHeld = held;
         spacePanned = false;
-        if (!panning) setCursor(held ? Cursor.OPEN_HAND : toolCursor());
-        if (!held && panning) {
+        if (!panning && dragBase == null && band == null) {
+            setCursor(held ? Cursor.OPEN_HAND : toolCursor());
+        }
+        if (!held && panning && panButton == MouseButton.PRIMARY) {
             panning = false;
             panButton = null;
             setCursor(toolCursor());
@@ -498,7 +501,7 @@ final class SchematicCanvas extends Pane {
             dragging = true;
             pendingToggle = null;
             if (dx == 0 && dy == 0) {
-                doc.preview(dragBase);
+                doc.preview(dragBase.copy());
                 doc.select(dragParts, dragWires);
                 return;
             }
@@ -544,7 +547,6 @@ final class SchematicCanvas extends Pane {
             if (dragging && (lastDragDx != 0 || lastDragDy != 0)) {
                 doc.commit();
             } else {
-                if (dragging) doc.preview(dragBase);
                 if (pendingToggle != null) toggle(pendingToggle);
             }
             dragBase = null;
@@ -586,6 +588,7 @@ final class SchematicCanvas extends Pane {
 
     private void keyPressed(KeyEvent e) {
         if (e.isShortcutDown() || e.isAltDown()) return;
+        if (dragBase != null && e.getCode() != KeyCode.ESCAPE) return;
         switch (e.getCode()) {
             case ESCAPE -> {
                 if (!cancelOperation()) doc.clearSelection();
@@ -817,4 +820,59 @@ final class SchematicCanvas extends Pane {
             g.setFont(Font.font(15));
             g.setTextAlign(TextAlignment.CENTER);
             g.setTextBaseline(VPos.CENTER);
-            g.fillText("Drag a part from the list on the left, or open an example from the File menu.",
+            g.fillText("Click a part on the left, then click here to place it.",
+                    width / 2, height / 2);
+        }
+    }
+
+    private static void drawPart(GraphicsContext g, Component c, Symbols.Readings r, Color ink,
+                                 double s, double panX, double panY, double alpha) {
+        g.save();
+        g.setGlobalAlpha(alpha);
+        g.translate(c.x() * s + panX, c.y() * s + panY);
+        g.scale(s, s);
+        g.rotate(c.rotation() * 90);
+        Symbols.draw(g, c, r, ink);
+        g.restore();
+    }
+
+    private static void drawCaption(GraphicsContext g, Component c, Symbols.Readings r, Color ink,
+                                    double s, double panX, double panY) {
+        if (c.type().equals(Parts.GROUND)) return;
+        int[] b = Parts.get(c.type()).worldBounds(c);
+        String text = Symbols.caption(c, r);
+        g.setFill(ink);
+        g.setFont(Font.font(Math.max(9, 0.75 * s)));
+        g.setTextBaseline(VPos.BOTTOM);
+        if (b[2] - b[0] >= b[3] - b[1]) {
+            g.setTextAlign(TextAlignment.CENTER);
+            g.fillText(text, (b[0] + b[2]) / 2.0 * s + panX, (b[1] - 0.15) * s + panY);
+        } else {
+            g.setTextAlign(TextAlignment.LEFT);
+            g.setTextBaseline(VPos.CENTER);
+            g.fillText(text, (b[2] + 0.4) * s + panX, (b[1] + b[3]) / 2.0 * s + panY);
+        }
+    }
+
+    private void drawNodeVoltages(GraphicsContext g, CompiledCircuit cc, Snapshot snap, double s, double panX, double panY) {
+        Set<Integer> done = new HashSet<>();
+        List<Wire> wires = doc.circuit().wires();
+        double fontSize = Math.max(9, 0.65 * s);
+        g.setFont(Font.font(fontSize));
+        g.setTextAlign(TextAlignment.LEFT);
+        g.setTextBaseline(VPos.BOTTOM);
+        for (int i = 0; i < wires.size(); i++) {
+            int net = cc.connectivity().netOfWire(i);
+            if (!cc.isAnalog(net) || !done.add(net) || "ground".equals(cc.netName(net))) continue;
+            Point a = wires.get(i).points().get(0), b = wires.get(i).points().get(1);
+            double x = (a.x() + b.x()) / 2.0 * s + panX + 3, y = (a.y() + b.y()) / 2.0 * s + panY - 2;
+            String text = Values.format(snap.voltage(net), "V");
+            double boxH = fontSize * 1.25;
+            double boxW = text.length() * fontSize * 0.62 + 4;
+            g.setFill(Color.rgb(255, 255, 255, 0.8));
+            g.fillRect(x - 2, y - boxH, boxW, boxH);
+            g.setFill(Color.web("#6b4fbb"));
+            g.fillText(text, x, y);
+        }
+    }
+}
