@@ -21,6 +21,7 @@ import javafx.scene.layout.VBox;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 
 public final class PropertiesPane {
@@ -38,9 +39,9 @@ public final class PropertiesPane {
     }
 
     void rebuild() {
-        container.getChildren().clear();
         readingUpdaters.clear();
         valueRefreshers.clear();
+        container.getChildren().clear();
         Component c = doc.singleSelectedPart();
         if (c != null) {
             showComponent(c);
@@ -186,7 +187,9 @@ public final class PropertiesPane {
             readings.add(current, 1, r);
             readingUpdaters.add(() -> current.setText(read(s -> Values.format(s.current(c.id()), "A"))));
         }
-        String hint = hasCurrent
+        String hint = c.type().equals("opamp")
+                ? "Values appear while the simulation runs. Current is measured at the output pin."
+                : hasCurrent
                 ? "Values appear while the simulation runs. Current flows into the first pin."
                 : "Values appear while the simulation runs.";
         container.getChildren().addAll(readings, muted(hint));
@@ -209,7 +212,7 @@ public final class PropertiesPane {
 
     private void commit(Component c, String key, String value) {
         Component current = doc.circuit().find(c.id()).orElse(null);
-        if (current == null || value.equals(current.property(key))) return;
+        if (current == null || Objects.equals(value, current.property(key))) return;
         doc.updateComponent(current.withProperty(key, value));
     }
 
