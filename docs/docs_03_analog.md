@@ -93,3 +93,58 @@ Constructor cấp hai mảng riêng dài size, giữ nodes final. time, dt, dc, 
 ### `engine/src/main/java/circuitsim/engine/analog/Mna.java`
 
 - L5 · `public final class Mna`
+- L6 · `final int nodes`
+- L7 · `final int size`
+- L8 · `final double[][] a`
+- L9 · `final double[] b`
+- L11 · `Mna(int nodes, int branches)`
+- L18 · `void clear()`
+- L23 · `public int nodeRow(int node)`
+- L25 · `public int branchRow(int branch)`
+- L27 · `public void add(int row, int col, double v)`
+- L31 · `public void addRhs(int row, double v)`
+- L35 · `public void conductance(int n1, int n2, double g)`
+- L43 · `public void current(int n1, int n2, double i)`
+- L48 · `public void branchIncidence(int n1, int n2, int branch)`
+- L54 · `public void voltageSource(int n1, int n2, int branch, double v)`
+
+Constructor cấp ma trận đặc size² và vector size, `clear` fill 0. `nodeRow` trả node−1, `branchRow` trả nodes+branch. `add` cộng dồn khi cả hàng và cột không âm. `addRhs` bỏ qua hàng âm. Nhờ đó cùng một stamp dùng được khi một chân nối đất. Không có kiểm tra biên trên. Node âm sai quy ước cũng có thể bị bỏ qua ở bước stamp.
+
+Đặt $u=e_a-e_b$ trong không gian node với $e_0=0$. Với branch k, gọi $r=N+k$.
+
+| Lời gọi | Thay đổi |
+|---|---|
+| `conductance(a,b,g)` | $G\gets G+guu^\top$. Hai đường chéo +g, hai phần tử ngoài đường chéo −g. |
+| `current(a,b,i)` | $j\gets j-iu$. Dòng rời a đóng −i vào RHS a, +i vào b. |
+| `branchIncidence(a,b,k)` | Thêm u vào cột r của các hàng KCL. Chưa có phương trình hàng r. |
+| `voltageSource(a,b,k,v)` | Gọi branchIncidence, thêm $u^\top$ vào hàng r và cộng v vào b[r], ép $V_a-V_b=v$. |
+
+**Ví dụ kiểm dấu bằng voltageDivider.** Gọi $g_1=1/4700$, $g_2=1/10000$, $\epsilon=10^{-12}$. V1 đặt 10 V giữa node 1 và 0, R1 nối 1–2, R2 nối 2–0.
+
+$$
+\begin{bmatrix}
+g_1+\epsilon&-g_1&1\\
+-g_1&g_1+g_2+\epsilon&0\\
+1&0&0
+\end{bmatrix}
+\begin{bmatrix}V_1\\V_2\\I_{V1}\end{bmatrix}
+=\begin{bmatrix}0\\0\\10\end{bmatrix}.
+$$
+
+$V_2=10g_1/(g_1+g_2+\epsilon)\approx6.80272$ V. $I_{V1}=-g_1(10-V_2)-10\epsilon\approx-0.68027$ mA. GMIN làm tổng dòng qua các linh kiện hiển thị lệch KCL một lượng rất nhỏ.
+
+### `engine/src/main/java/circuitsim/engine/analog/Resistor.java`
+
+- L3 · `public final class Resistor extends AnalogElement`
+- L4 · `private double resistance`
+- L6 · `public Resistor(String name, int a, int b, double resistance)`
+- L11 · `public final void setResistance(double resistance)`
+- L19 · `public void stamp(Mna m, AnalogState s)`
+- L24 · `public double current(AnalogState s)`
+
+Constructor dùng `setResistance`, chỉ nhận R hữu hạn dương. `stamp` gọi conductance với $1/R$, `current` trả $(V_a-V_b)/R$. Đổi resistance ảnh hưởng ngay công thức current trên điện áp cũ trước khi giải lại. Không có bản sao solvedResistance.
+
+### `engine/src/main/java/circuitsim/engine/analog/Switch.java`
+
+- L3 · `public final class Switch extends AnalogElement`
+- L4 · `static final double R_ON = 1e-3`
