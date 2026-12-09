@@ -148,3 +148,58 @@ Constructor dùng `setResistance`, chỉ nhận R hữu hạn dương. `stamp` g
 
 - L3 · `public final class Switch extends AnalogElement`
 - L4 · `static final double R_ON = 1e-3`
+- L5 · `static final double R_OFF = 1e9`
+- L6 · `private boolean initiallyClosed`
+- L7 · `private boolean closed`
+- L8 · `private boolean solvedClosed`
+- L10 · `public Switch(String name, int a, int b, boolean closed)`
+- L17 · `public boolean isClosed()`
+- L19 · `public void setClosed(boolean closed)`
+- L21 · `public void setInitiallyClosed(boolean closed)`
+- L27 · `public void reset()`
+- L33 · `public void stamp(Mna m, AnalogState s)`
+- L38 · `public void accept(AnalogState s)`
+- L41 · `public double current(AnalogState s)`
+
+Khởi tạo initiallyClosed, closed và solvedClosed cùng giá trị. `isClosed` đọc closed. `setClosed` chỉ đổi trạng thái yêu cầu. `setInitiallyClosed` đổi cả trạng thái yêu cầu và trạng thái dùng khi reset, giữ solvedClosed. `reset` lấy lại initiallyClosed và đồng bộ solvedClosed. `stamp` chọn theo closed, `accept` chép closed sang solvedClosed và `current` dùng solvedClosed với hiệu điện áp hiện hành.
+
+`R_ON = 1e-3` Ω và `R_OFF = 1e9` Ω tương ứng $10^3$ và $10^{-9}$ S. Tỉ số $10^{12}$ giải thích yêu cầu chọn pivot có chuẩn hóa. Mở vẫn rò khoảng 5 nA ở 5 V. Tránh dùng closed mới với điện áp 5 V cũ vì có thể hiển thị sai 5000 A.
+
+### `engine/src/main/java/circuitsim/engine/analog/Waveform.java`
+
+- L3 · `public sealed interface Waveform`
+- L4 · `double value(double t)`
+- L6 · `record Dc(double level) implements Waveform`
+- L7 · `public Dc`
+- L11 · `public double value(double t)`
+- L14 · `record Sine(double amplitude, double frequency, double offset) implements Waveform`
+- L15 · `public Sine`
+- L22 · `public double value(double t)`
+
+Sealed interface chỉ có hai record. `Dc` yêu cầu level hữu hạn, `value(t)` luôn trả level. `Sine` yêu cầu amplitude, frequency, offset hữu hạn và frequency ≥0. Engine cho biên độ âm và tần số 0, registry Core yêu cầu cả hai dương. Giá trị là $v(t)=V_{\rm offset}+A\sin(2\pi f t)$. A là biên độ đỉnh. Không có tham số pha riêng.
+
+### `engine/src/main/java/circuitsim/engine/analog/VoltageSource.java`
+
+- L3 · `public final class VoltageSource extends AnalogElement`
+- L4 · `private Waveform waveform`
+- L6 · `public VoltageSource(String name, int plus, int minus, Waveform waveform)`
+- L11 · `public void setWaveform(Waveform waveform)`
+- L14 · `public int branchCount()`
+- L17 · `public void stamp(Mna m, AnalogState s)`
+- L23 · `public double current(AnalogState s)`
+
+Một branch từ plus sang minus. Constructor và `setWaveform` gán trực tiếp tham chiếu, null sẽ lỗi khi stamp. `stamp` lấy waveform.value tại s.time() rồi nhân sourceScale trước voltageSource. DC tại t=0 lấy offset của Sine. Nếu gọi solveDc khi time khác 0 vẫn dùng thời điểm đó. `current` lấy s.branch(branch). Ammeter của Core chính là nguồn 0 V nên vẫn tốn một branch.
+
+### `engine/src/main/java/circuitsim/engine/analog/Capacitor.java`
+
+- L3 · `public final class Capacitor extends AnalogElement`
+- L4 · `private double capacitance`
+- L5 · `private final double initialVoltage`
+- L6 · `private double vHist`
+- L7 · `private double iHist`
+- L8 · `private double geq`
+- L9 · `private double ieq`
+- L11 · `public Capacitor(String name, int a, int b, double capacitance, double initialVoltage)`
+- L19 · `public final void setCapacitance(double c)`
+- L25 · `public void reset()`
+- L33 · `public void stamp(Mna m, AnalogState s)`
