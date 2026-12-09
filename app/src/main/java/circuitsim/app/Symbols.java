@@ -9,7 +9,6 @@ import javafx.geometry.Point2D;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.ArcType;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.TextAlignment;
@@ -40,6 +39,21 @@ final class Symbols {
     static final Color HIGH = Color.web("#1f9d55");
     static final Color UNKNOWN = Color.web("#d64545");
 
+    private static final String RESISTOR_SVG = "M0,0 H1 L1.17,-0.4 L1.5,0.4 L1.83,-0.4 L2.17,0.4 L2.5,-0.4 L2.83,0.4 L3,0 H4";
+    private static final String CAPACITOR_SVG = "M0,0 H1.75 M2.25,0 H4 M1.75,-0.8 V0.8 M2.25,-0.8 V0.8";
+    private static final String INDUCTOR_SVG = "M0,0 H1 A0.25,0.25 0 0,1 1.5,0 A0.25,0.25 0 0,1 2,0 A0.25,0.25 0 0,1 2.5,0 A0.25,0.25 0 0,1 3,0 H4";
+    private static final String GROUND_SVG = "M0,0 V1 M-0.8,1 H0.8 M-0.5,1.35 H0.5 M-0.2,1.7 H0.2";
+    private static final String OPAMP_SVG = "M0.6,-2 V2 L3.6,0 Z M0,-1 H0.6 M0,1 H0.6 M3.6,0 H4 M0.9,-1 H1.5 M1.2,-1.3 V-0.7 M0.9,1 H1.5";
+    private static final String AND_SVG = "M0,-1 H1 M0,1 H1 M3.5,0 H4 M1,-1.5 H2 A1.5,1.5 0 0,1 2,1.5 H1 Z";
+    private static final String OR_SVG = "M0,-1 H1.18 M0,1 H1.18 M3.5,0 H4 M1,-1.5 Q1.6,0 1,1.5 Q2.8,1.5 3.5,0 Q2.8,-1.5 1,-1.5 Z";
+    private static final String XOR_SVG = OR_SVG + " M0.6,-1.5 Q1.2,0 0.6,1.5";
+    private static final String BUFFER_SVG = "M0,0 H1 M1,-1 V1 L3.2,0 Z M3.2,0 H4";
+    private static final String NOT_SVG = "M0,0 H1 M1,-1 V1 L3.2,0 Z M3.6,0 H4 M3.2,0 A0.2,0.2 0 1,0 3.6,0 A0.2,0.2 0 1,0 3.2,0";
+    private static final String DIODE_STROKE_SVG = "M0,0 H1.5 M2.5,0 H4 M2.5,-0.6 V0.6";
+    private static final String DIODE_FILL_SVG = "M1.5,-0.6 V0.6 L2.5,0 Z";
+    private static final String PLUS_MINUS_SVG = "M0.35,-0.6 H0.75 M0.55,-0.8 V-0.4 M3.25,-0.6 H3.65";
+    private static final String CLOCK_WAVE_SVG = "M1,0 H2 M-0.6,0.4 V-0.4 H0 V0.4 H0.6 V-0.4";
+
     private Symbols() {}
 
     static void draw(GraphicsContext g, Component c, Readings r, Color ink) {
@@ -48,9 +62,9 @@ final class Symbols {
         g.setFill(ink);
         g.setLineWidth(0.1);
         switch (c.type()) {
-            case "resistor" -> resistor(g);
-            case "capacitor" -> capacitor(g);
-            case "inductor" -> inductor(g);
+            case "resistor" -> strokeSvg(g, RESISTOR_SVG);
+            case "capacitor" -> strokeSvg(g, CAPACITOR_SVG);
+            case "inductor" -> strokeSvg(g, INDUCTOR_SVG);
             case "dc-voltage" -> {
                 sourceCircle(g);
                 plusMinus(g);
@@ -66,12 +80,7 @@ final class Symbols {
                 g.stroke();
                 plusMinus(g);
             }
-            case Parts.GROUND -> {
-                g.strokeLine(0, 0, 0, 1);
-                g.strokeLine(-0.8, 1, 0.8, 1);
-                g.strokeLine(-0.5, 1.35, 0.5, 1.35);
-                g.strokeLine(-0.2, 1.7, 0.2, 1.7);
-            }
+            case Parts.GROUND -> strokeSvg(g, GROUND_SVG);
             case "switch" -> {
                 Boolean on = r.switchOn(c.id());
                 boolean closed = on != null ? on : Boolean.parseBoolean(c.property("closed"));
@@ -98,15 +107,7 @@ final class Symbols {
                 g.strokeLine(2.0, -0.7, 2.0 + len * 0.6, -0.7 - len);
                 g.strokeLine(2.5, -0.5, 2.5 + len * 0.6, -0.5 - len);
             }
-            case "opamp" -> {
-                g.strokePolygon(new double[] {0.6, 0.6, 3.6}, new double[] {-2, 2, 0}, 3);
-                g.strokeLine(0, -1, 0.6, -1);
-                g.strokeLine(0, 1, 0.6, 1);
-                g.strokeLine(3.6, 0, 4, 0);
-                g.strokeLine(0.9, -1, 1.5, -1);
-                g.strokeLine(1.2, -1.3, 1.2, -0.7);
-                g.strokeLine(0.9, 1, 1.5, 1);
-            }
+            case "opamp" -> strokeSvg(g, OPAMP_SVG);
             case Parts.AMMETER -> {
                 sourceCircle(g);
                 label(g, "A", 2, 0, 1.0, ink);
@@ -116,18 +117,11 @@ final class Symbols {
                 g.strokeOval(0.7, -1.9, 1.2, 1.2);
                 label(g, "V", 1.3, -1.3, 0.8, ink);
             }
-            case "and" -> andGate(g);
-            case "or", "xor" -> orGate(g, c.type().equals("xor"));
-            case "not", "buffer" -> {
-                g.strokeLine(0, 0, 1, 0);
-                g.strokePolygon(new double[] {1, 1, 3.2}, new double[] {-1, 1, 0}, 3);
-                if (c.type().equals("not")) {
-                    g.strokeOval(3.2, -0.2, 0.4, 0.4);
-                    g.strokeLine(3.6, 0, 4, 0);
-                } else {
-                    g.strokeLine(3.2, 0, 4, 0);
-                }
-            }
+            case "and" -> strokeSvg(g, AND_SVG);
+            case "or" -> strokeSvg(g, OR_SVG);
+            case "xor" -> strokeSvg(g, XOR_SVG);
+            case "buffer" -> strokeSvg(g, BUFFER_SVG);
+            case "not" -> strokeSvg(g, NOT_SVG);
             case "logic-switch" -> {
                 Boolean on = r.switchOn(c.id());
                 boolean high = on != null ? on : Boolean.parseBoolean(c.property("on"));
@@ -140,8 +134,7 @@ final class Symbols {
             }
             case "clock" -> {
                 g.strokeRoundRect(-1, -1, 2, 2, 0.5, 0.5);
-                g.strokeLine(1, 0, 2, 0);
-                g.strokePolyline(new double[] {-0.6, -0.6, 0, 0, 0.6, 0.6}, new double[] {0.4, -0.4, -0.4, 0.4, 0.4, -0.4}, 6);
+                strokeSvg(g, CLOCK_WAVE_SVG);
             }
             case Parts.LAMP -> {
                 Logic v = r.logic(c, 0);
@@ -164,6 +157,21 @@ final class Symbols {
         }
     }
 
+    private static void svg(GraphicsContext g, String path) {
+        g.beginPath();
+        g.appendSVGPath(path);
+    }
+
+    private static void strokeSvg(GraphicsContext g, String path) {
+        svg(g, path);
+        g.stroke();
+    }
+
+    private static void fillSvg(GraphicsContext g, String path) {
+        svg(g, path);
+        g.fill();
+    }
+
     private static Color ledColor(String name) {
         return switch (name == null ? "red" : name) {
             case "green" -> Color.LIMEGREEN;
@@ -179,24 +187,6 @@ final class Symbols {
         g.strokeLine(to, 0, 4, 0);
     }
 
-    private static void resistor(GraphicsContext g) {
-        leads(g, 1, 3);
-        double[] xs = {1, 1.17, 1.5, 1.83, 2.17, 2.5, 2.83, 3};
-        double[] ys = {0, -0.4, 0.4, -0.4, 0.4, -0.4, 0.4, 0};
-        g.strokePolyline(xs, ys, xs.length);
-    }
-
-    private static void capacitor(GraphicsContext g) {
-        leads(g, 1.75, 2.25);
-        g.strokeLine(1.75, -0.8, 1.75, 0.8);
-        g.strokeLine(2.25, -0.8, 2.25, 0.8);
-    }
-
-    private static void inductor(GraphicsContext g) {
-        leads(g, 1, 3);
-        for (int k = 0; k < 4; k++) g.strokeArc(1 + 0.5 * k, -0.25, 0.5, 0.5, 0, 180, ArcType.OPEN);
-    }
-
     private static void sourceCircle(GraphicsContext g) {
         leads(g, 1, 3);
         g.strokeOval(1, -1, 2, 2);
@@ -204,49 +194,13 @@ final class Symbols {
 
     private static void plusMinus(GraphicsContext g) {
         g.setLineWidth(0.07);
-        g.strokeLine(0.35, -0.6, 0.75, -0.6);
-        g.strokeLine(0.55, -0.8, 0.55, -0.4);
-        g.strokeLine(3.25, -0.6, 3.65, -0.6);
+        strokeSvg(g, PLUS_MINUS_SVG);
         g.setLineWidth(0.1);
     }
 
     private static void diode(GraphicsContext g) {
-        leads(g, 1.5, 2.5);
-        g.fillPolygon(new double[] {1.5, 1.5, 2.5}, new double[] {-0.6, 0.6, 0}, 3);
-        g.strokeLine(2.5, -0.6, 2.5, 0.6);
-    }
-
-    private static void andGate(GraphicsContext g) {
-        g.strokeLine(0, -1, 1, -1);
-        g.strokeLine(0, 1, 1, 1);
-        g.beginPath();
-        g.moveTo(1, -1.5);
-        g.lineTo(2, -1.5);
-        g.arcTo(3.5, -1.5, 3.5, 0, 1.5);
-        g.arcTo(3.5, 1.5, 2, 1.5, 1.5);
-        g.lineTo(1, 1.5);
-        g.closePath();
-        g.stroke();
-        g.strokeLine(3.5, 0, 4, 0);
-    }
-
-    private static void orGate(GraphicsContext g, boolean exclusive) {
-        g.strokeLine(0, -1, 1.35, -1);
-        g.strokeLine(0, 1, 1.35, 1);
-        g.beginPath();
-        g.moveTo(1, -1.5);
-        g.quadraticCurveTo(1.6, 0, 1, 1.5);
-        g.quadraticCurveTo(2.8, 1.5, 3.5, 0);
-        g.quadraticCurveTo(2.8, -1.5, 1, -1.5);
-        g.closePath();
-        g.stroke();
-        if (exclusive) {
-            g.beginPath();
-            g.moveTo(0.6, -1.5);
-            g.quadraticCurveTo(1.2, 0, 0.6, 1.5);
-            g.stroke();
-        }
-        g.strokeLine(3.5, 0, 4, 0);
+        strokeSvg(g, DIODE_STROKE_SVG);
+        fillSvg(g, DIODE_FILL_SVG);
     }
 
     private static void box(GraphicsContext g, PartDef def, Color ink) {
@@ -288,8 +242,8 @@ final class Symbols {
             case Parts.AMMETER -> c.id() + " " + Values.format(r.current(c.id()), "A");
             default -> {
                 if (def.mainValue() == null) yield c.id();
-                String v = c.property(def.mainValue());
                 var p = def.property(def.mainValue());
+                String v = c.properties().getOrDefault(def.mainValue(), p.defaultValue());
                 if (p.kind() == circuitsim.core.parts.PropertyDef.Kind.CHOICE) yield c.id() + " " + v;
                 yield c.id() + " " + (v == null ? "" : v.strip()) + (p.unit().isEmpty() || v == null || Values.hasUnit(v) ? "" : p.unit());
             }
