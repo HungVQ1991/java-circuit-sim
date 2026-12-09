@@ -3,8 +3,10 @@ package circuitsim.app;
 import circuitsim.core.model.Component;
 import circuitsim.core.parts.PartDef;
 import circuitsim.core.parts.Parts;
+import circuitsim.core.parts.PropertyDef;
 import circuitsim.core.parts.Values;
 import circuitsim.engine.digital.Logic;
+import java.util.Map;
 import javafx.geometry.Point2D;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.GraphicsContext;
@@ -23,6 +25,11 @@ final class Symbols {
         double current(String componentId);
 
         Boolean switchOn(String componentId);
+    }
+
+    @FunctionalInterface
+    private interface Renderer {
+        void draw(GraphicsContext g, Component c, Readings r, Color ink);
     }
 
     static final Readings NONE = new Readings() {
@@ -54,107 +61,40 @@ final class Symbols {
     private static final String PLUS_MINUS_SVG = "M0.35,-0.6 H0.75 M0.55,-0.8 V-0.4 M3.25,-0.6 H3.65";
     private static final String CLOCK_WAVE_SVG = "M1,0 H2 M-0.6,0.4 V-0.4 H0 V0.4 H0.6 V-0.4";
 
+    private static final Map<String, Renderer> RENDERERS = Map.ofEntries(
+            Map.entry("resistor", (g, c, r, ink) -> strokeSvg(g, RESISTOR_SVG)),
+            Map.entry("capacitor", (g, c, r, ink) -> strokeSvg(g, CAPACITOR_SVG)),
+            Map.entry("inductor", (g, c, r, ink) -> strokeSvg(g, INDUCTOR_SVG)),
+            Map.entry("dc-voltage", (g, c, r, ink) -> drawDcSource(g)),
+            Map.entry("ac-voltage", (g, c, r, ink) -> drawAcSource(g)),
+            Map.entry(Parts.GROUND, (g, c, r, ink) -> strokeSvg(g, GROUND_SVG)),
+            Map.entry("switch", Symbols::drawSwitch),
+            Map.entry("diode", (g, c, r, ink) -> diode(g)),
+            Map.entry(Parts.LED, Symbols::drawLed),
+            Map.entry("opamp", (g, c, r, ink) -> strokeSvg(g, OPAMP_SVG)),
+            Map.entry(Parts.AMMETER, (g, c, r, ink) -> drawAmmeter(g, ink)),
+            Map.entry(Parts.VOLTAGE_PROBE, (g, c, r, ink) -> drawProbe(g, ink)),
+            Map.entry("and", (g, c, r, ink) -> strokeSvg(g, AND_SVG)),
+            Map.entry("or", (g, c, r, ink) -> strokeSvg(g, OR_SVG)),
+            Map.entry("xor", (g, c, r, ink) -> strokeSvg(g, XOR_SVG)),
+            Map.entry("buffer", (g, c, r, ink) -> strokeSvg(g, BUFFER_SVG)),
+            Map.entry("not", (g, c, r, ink) -> strokeSvg(g, NOT_SVG)),
+            Map.entry("logic-switch", Symbols::drawLogicSwitch),
+            Map.entry("clock", (g, c, r, ink) -> drawClock(g)),
+            Map.entry(Parts.LAMP, Symbols::drawLamp),
+            Map.entry("dff", (g, c, r, ink) -> box(g, Parts.get(c.type()), ink)),
+            Map.entry("jkff", (g, c, r, ink) -> box(g, Parts.get(c.type()), ink))
+    );
+
     private Symbols() {}
 
     static void draw(GraphicsContext g, Component c, Readings r, Color ink) {
-        PartDef def = Parts.get(c.type());
         g.setStroke(ink);
         g.setFill(ink);
         g.setLineWidth(0.1);
-        switch (c.type()) {
-            case "resistor" -> strokeSvg(g, RESISTOR_SVG);
-            case "capacitor" -> strokeSvg(g, CAPACITOR_SVG);
-            case "inductor" -> strokeSvg(g, INDUCTOR_SVG);
-            case "dc-voltage" -> {
-                sourceCircle(g);
-                plusMinus(g);
-            }
-            case "ac-voltage" -> {
-                sourceCircle(g);
-                g.beginPath();
-                for (int i = 0; i <= 20; i++) {
-                    double x = 1.4 + 1.2 * i / 20.0, y = -0.4 * Math.sin(2 * Math.PI * i / 20.0);
-                    if (i == 0) g.moveTo(x, y);
-                    else g.lineTo(x, y);
-                }
-                g.stroke();
-                plusMinus(g);
-            }
-            case Parts.GROUND -> strokeSvg(g, GROUND_SVG);
-            case "switch" -> {
-                Boolean on = r.switchOn(c.id());
-                boolean closed = on != null ? on : Boolean.parseBoolean(c.property("closed"));
-                g.strokeLine(0, 0, 1, 0);
-                g.strokeLine(3, 0, 4, 0);
-                g.strokeOval(0.85, -0.15, 0.3, 0.3);
-                g.strokeOval(2.85, -0.15, 0.3, 0.3);
-                if (closed) g.strokeLine(1.1, -0.1, 2.9, -0.1);
-                else g.strokeLine(1.1, -0.1, 2.7, -1.0);
-                label(g, closed ? "on" : "off", 2, 0.8, 0.6, ink);
-            }
-            case "diode" -> diode(g);
-            case Parts.LED -> {
-                double i = r.current(c.id());
-                boolean lit = i > 1e-3;
-                if (lit) {
-                    double brightness = Math.min(1, i / 0.01);
-                    g.setFill(ledColor(c.property("color")).deriveColor(0, 1, 1, 0.35 + 0.65 * brightness));
-                    g.fillOval(1.0, -1.0, 2.0, 2.0);
-                    g.setFill(ink);
-                }
-                diode(g);
-                double len = lit ? 0.9 : 0.5;
-                g.strokeLine(2.0, -0.7, 2.0 + len * 0.6, -0.7 - len);
-                g.strokeLine(2.5, -0.5, 2.5 + len * 0.6, -0.5 - len);
-            }
-            case "opamp" -> strokeSvg(g, OPAMP_SVG);
-            case Parts.AMMETER -> {
-                sourceCircle(g);
-                label(g, "A", 2, 0, 1.0, ink);
-            }
-            case Parts.VOLTAGE_PROBE -> {
-                g.strokeLine(0, 0, 0.8, -0.8);
-                g.strokeOval(0.7, -1.9, 1.2, 1.2);
-                label(g, "V", 1.3, -1.3, 0.8, ink);
-            }
-            case "and" -> strokeSvg(g, AND_SVG);
-            case "or" -> strokeSvg(g, OR_SVG);
-            case "xor" -> strokeSvg(g, XOR_SVG);
-            case "buffer" -> strokeSvg(g, BUFFER_SVG);
-            case "not" -> strokeSvg(g, NOT_SVG);
-            case "logic-switch" -> {
-                Boolean on = r.switchOn(c.id());
-                boolean high = on != null ? on : Boolean.parseBoolean(c.property("on"));
-                g.setFill(high ? HIGH.deriveColor(0, 1, 1, 0.25) : Color.TRANSPARENT);
-                g.fillRoundRect(-1, -1, 2, 2, 0.5, 0.5);
-                g.setFill(ink);
-                g.strokeRoundRect(-1, -1, 2, 2, 0.5, 0.5);
-                g.strokeLine(1, 0, 2, 0);
-                label(g, high ? "1" : "0", 0, 0, 1.2, ink);
-            }
-            case "clock" -> {
-                g.strokeRoundRect(-1, -1, 2, 2, 0.5, 0.5);
-                strokeSvg(g, CLOCK_WAVE_SVG);
-            }
-            case Parts.LAMP -> {
-                Logic v = r.logic(c, 0);
-                g.strokeLine(0, 0, 0.5, 0);
-                if (v == Logic.HIGH) {
-                    g.setFill(LAMP_ON);
-                    g.fillOval(0.5, -1, 2, 2);
-                    for (int k = 0; k < 8; k++) {
-                        double a = Math.PI * k / 4;
-                        g.strokeLine(1.5 + 1.15 * Math.cos(a), 1.15 * Math.sin(a), 1.5 + 1.45 * Math.cos(a), 1.45 * Math.sin(a));
-                    }
-                    g.setFill(ink);
-                }
-                g.strokeOval(0.5, -1, 2, 2);
-                if (v != null) label(g, String.valueOf(v.symbol()), 1.5, 0, 1.0, ink);
-            }
-            case "dff", "jkff" -> box(g, def, ink);
-            default -> g.strokeRect(def.bounds()[0], def.bounds()[1],
-                    def.bounds()[2] - def.bounds()[0], def.bounds()[3] - def.bounds()[1]);
-        }
+        Renderer renderer = RENDERERS.get(c.type());
+        if (renderer != null) renderer.draw(g, c, r, ink);
+        else fallbackBox(g, Parts.get(c.type()));
     }
 
     private static void svg(GraphicsContext g, String path) {
@@ -172,6 +112,98 @@ final class Symbols {
         g.fill();
     }
 
+    private static void drawDcSource(GraphicsContext g) {
+        sourceCircle(g);
+        plusMinus(g);
+    }
+
+    private static void drawAcSource(GraphicsContext g) {
+        sourceCircle(g);
+        g.beginPath();
+        for (int i = 0; i <= 20; i++) {
+            double x = 1.4 + 1.2 * i / 20.0, y = -0.4 * Math.sin(2 * Math.PI * i / 20.0);
+            if (i == 0) g.moveTo(x, y);
+            else g.lineTo(x, y);
+        }
+        g.stroke();
+        plusMinus(g);
+    }
+
+    private static void drawSwitch(GraphicsContext g, Component c, Readings r, Color ink) {
+        Boolean on = r.switchOn(c.id());
+        boolean closed = on != null ? on : Boolean.parseBoolean(c.property("closed"));
+        g.strokeLine(0, 0, 1, 0);
+        g.strokeLine(3, 0, 4, 0);
+        g.strokeOval(0.85, -0.15, 0.3, 0.3);
+        g.strokeOval(2.85, -0.15, 0.3, 0.3);
+        if (closed) g.strokeLine(1.1, -0.1, 2.9, -0.1);
+        else g.strokeLine(1.1, -0.1, 2.7, -1.0);
+        label(g, closed ? "on" : "off", 2, 0.8, 0.6, ink);
+    }
+
+    private static void drawLed(GraphicsContext g, Component c, Readings r, Color ink) {
+        double i = r.current(c.id());
+        boolean lit = i > 1e-3;
+        if (lit) {
+            double brightness = Math.min(1, i / 0.01);
+            g.setFill(ledColor(c.property("color")).deriveColor(0, 1, 1, 0.35 + 0.65 * brightness));
+            g.fillOval(1.0, -1.0, 2.0, 2.0);
+            g.setFill(ink);
+        }
+        diode(g);
+        double len = lit ? 0.9 : 0.5;
+        g.strokeLine(2.0, -0.7, 2.0 + len * 0.6, -0.7 - len);
+        g.strokeLine(2.5, -0.5, 2.5 + len * 0.6, -0.5 - len);
+    }
+
+    private static void drawAmmeter(GraphicsContext g, Color ink) {
+        sourceCircle(g);
+        label(g, "A", 2, 0, 1.0, ink);
+    }
+
+    private static void drawProbe(GraphicsContext g, Color ink) {
+        g.strokeLine(0, 0, 0.8, -0.8);
+        g.strokeOval(0.7, -1.9, 1.2, 1.2);
+        label(g, "V", 1.3, -1.3, 0.8, ink);
+    }
+
+    private static void drawLogicSwitch(GraphicsContext g, Component c, Readings r, Color ink) {
+        Boolean on = r.switchOn(c.id());
+        boolean high = on != null ? on : Boolean.parseBoolean(c.property("on"));
+        g.setFill(high ? HIGH.deriveColor(0, 1, 1, 0.25) : Color.TRANSPARENT);
+        g.fillRoundRect(-1, -1, 2, 2, 0.5, 0.5);
+        g.setFill(ink);
+        g.strokeRoundRect(-1, -1, 2, 2, 0.5, 0.5);
+        g.strokeLine(1, 0, 2, 0);
+        label(g, high ? "1" : "0", 0, 0, 1.2, ink);
+    }
+
+    private static void drawClock(GraphicsContext g) {
+        g.strokeRoundRect(-1, -1, 2, 2, 0.5, 0.5);
+        strokeSvg(g, CLOCK_WAVE_SVG);
+    }
+
+    private static void drawLamp(GraphicsContext g, Component c, Readings r, Color ink) {
+        Logic v = r.logic(c, 0);
+        g.strokeLine(0, 0, 0.5, 0);
+        if (v == Logic.HIGH) {
+            g.setFill(LAMP_ON);
+            g.fillOval(0.5, -1, 2, 2);
+            for (int k = 0; k < 8; k++) {
+                double a = Math.PI * k / 4;
+                g.strokeLine(1.5 + 1.15 * Math.cos(a), 1.15 * Math.sin(a), 1.5 + 1.45 * Math.cos(a), 1.45 * Math.sin(a));
+            }
+            g.setFill(ink);
+        }
+        g.strokeOval(0.5, -1, 2, 2);
+        if (v != null) label(g, String.valueOf(v.symbol()), 1.5, 0, 1.0, ink);
+    }
+
+    private static void fallbackBox(GraphicsContext g, PartDef def) {
+        int[] b = def.bounds();
+        g.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+    }
+
     private static Color ledColor(String name) {
         return switch (name == null ? "red" : name) {
             case "green" -> Color.LIMEGREEN;
@@ -182,13 +214,9 @@ final class Symbols {
         };
     }
 
-    private static void leads(GraphicsContext g, double from, double to) {
-        g.strokeLine(0, 0, from, 0);
-        g.strokeLine(to, 0, 4, 0);
-    }
-
     private static void sourceCircle(GraphicsContext g) {
-        leads(g, 1, 3);
+        g.strokeLine(0, 0, 1, 0);
+        g.strokeLine(3, 0, 4, 0);
         g.strokeOval(1, -1, 2, 2);
     }
 
@@ -244,7 +272,7 @@ final class Symbols {
                 if (def.mainValue() == null) yield c.id();
                 var p = def.property(def.mainValue());
                 String v = c.properties().getOrDefault(def.mainValue(), p.defaultValue());
-                if (p.kind() == circuitsim.core.parts.PropertyDef.Kind.CHOICE) yield c.id() + " " + v;
+                if (p.kind() == PropertyDef.Kind.CHOICE) yield c.id() + " " + v;
                 yield c.id() + " " + (v == null ? "" : v.strip()) + (p.unit().isEmpty() || v == null || Values.hasUnit(v) ? "" : p.unit());
             }
         };
