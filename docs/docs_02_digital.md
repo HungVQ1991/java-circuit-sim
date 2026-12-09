@@ -203,3 +203,38 @@ Tính từ mốc cố định hạn chế sai số cộng dồn. Với 1 kHz, wa
 - L46 · `private static Logic or(Logic[] v)`
 - L55 · `private static Logic xor(Logic[] v)`
 
+Constructor đòi ít nhất một input, NOT/BUFFER đúng một, ba kiểu còn lại hỗ trợ nhiều input. `isCombinational` true. `evaluate` cấp Logic[] tạm, đọc tất cả in rồi out kết quả `compute`. API compute trực tiếp không có kiểm tra độ dài của constructor.
+
+| Type | Quy tắc |
+|---|---|
+| AND | `and` dừng ngay khi gặp LOW. Nếu không, trả X khi có mức khác HIGH, còn lại HIGH. |
+| OR | `or` dừng khi gặp HIGH. Nếu không, trả X khi có mức khác LOW, còn lại LOW. |
+| XOR | `xor` trả X khi gặp mức không biết, nếu biết hết thì đảo cờ odd mỗi lần gặp HIGH. |
+| NOT | asInput rồi not trên phần tử 0 |
+| BUFFER | asInput trên phần tử 0, Z không đi xuyên thành Z |
+
+Gọi compute với mảng rỗng cho AND=HIGH, OR=XOR=LOW theo giá trị khởi đầu, NOT/BUFFER lỗi chỉ số. Type null không được chặn trước switch.
+
+### `engine/src/main/java/circuitsim/engine/digital/FlipFlop.java`
+
+- L3 · `public final class FlipFlop extends DigitalElement`
+- L4 · `public enum Type`
+- L6 · `private final Type type`
+- L7 · `private Logic q = Logic.LOW`
+- L8 · `private Logic lastClock = Logic.X`
+- L10 · `public FlipFlop(String name, Type type, int[] inputs, int q, int qBar, double delay)`
+- L18 · `private int clockInput()`
+- L21 · `protected void reset()`
+- L27 · `protected void start(DigitalSimulator sim)`
+- L34 · `protected void evaluate(DigitalSimulator sim)`
+- L46 · `private Logic next(Logic j, Logic k)`
+- L54 · `private void drive(DigitalSimulator sim)`
+
+Type D cần tối thiểu hai input [D,CLK], JK tối thiểu ba [J,CLK,K]. Input thừa bị bỏ qua. `clockInput` luôn 1. Output nội bộ 0 là Q và 1 là Q̅. `reset` đặt q LOW, lastClock X. `start` lấy clock qua in và yêu cầu ngay q và q.not() bằng outImmediate nên Q xác định sau drain t=0.
+
+`evaluate` chỉ chốt khi lastClock LOW và clk HIGH. X→HIGH, Z→HIGH và cạnh xuống đều không chốt. D lấy in(0). JK gọi `next` theo bảng. Luôn cập nhật lastClock rồi `drive` cả hai output qua delay.
+
+| J | K | q kế |
+|---|---|---|
+| LOW | LOW | giữ q |
+| LOW | HIGH | LOW |
