@@ -268,3 +268,53 @@ Sao pins/properties, clone bounds và từng hàng dcPaths ở đầu vào và a
 | voltage-probe / P | in(0,0), [0,−2,2,0] | NONE, ∅ |
 | and, or, xor / G | A(0,−1), B(0,1), Y(4,0), [0,−2,4,2] | Gate theo Type, hai input |
 | not, buffer / G | A,Y | Gate một input |
+| logic-switch / SW | Y(2,0), [−1,−1,2,1] · on false | LogicInput, isOn đọc isHigh, toggle gọi set với digital |
+| clock / CLK | Y như SW · frequency+ 1 Hz ★ | Clock |
+| lamp / L | A(0,0), [0,−1,3,1] | NONE, chỉ đọc net |
+| dff / FF | D(0,0), CLK(0,2), Q(5,0), Q̅(5,2) | FlipFlop.Type.D, input 0,1 |
+| jkff / FF | J(0,0), CLK(0,1), K(0,2), Q và Q̅ như D | FlipFlop.Type.JK, input 0,1,2 |
+
+Hai FF có bounds [0,−1,5,3]. FF và Gate dùng `delay` dương 10n s. Tất cả Logic không có dcPaths và không đo dòng. Enum chính xác cho D là `FlipFlop.Type.D`. Các prefix dùng chung có chung dãy ID. Khi thêm loại, đồng bộ category của palette, hình ký hiệu, mainValue, hướng chân và kiểm tra vòng nguồn.
+
+`LED_COLORS` cho red 1.8, green 2.1, yellow 2.0, blue/white 3.0 V. `ledEmission` lấy mặc định 1.8 nếu thiếu màu và tính $n=V_f/(30\cdot0.025852)$. `ledSaturationCurrent` lấy $I_s=0.01/e^{30}$. Theo Shockley, $I(V_f)=0.01(1-e^{-30})$ A. Màu ảnh hưởng đặc tuyến điện. Giá trị ngoài choices thường bị chặn trước khi tới fallback.
+
+### `core/src/main/java/circuitsim/core/netlist/Connectivity.java`
+
+- L17 · `public final class Connectivity`
+- L18 · `public record PinRef(String componentId, int pin)`
+- L20 · `private final Map<PinRef, Integer> pinNet = new HashMap<>()`
+- L21 · `private final int[] wireNet`
+- L22 · `private final int netCount`
+- L23 · `private final List<Point> junctions = new ArrayList<>()`
+- L24 · `private final Set<PinRef> unconnected = new LinkedHashSet<>()`
+- L25 · `private final List<List<PinRef>> netPins = new ArrayList<>()`
+- L27 · `private Connectivity(Circuit c)`
+- L86 · `public static Connectivity of(Circuit c)`
+- L88 · `public int netCount()`
+- L90 · `public int netOf(String componentId, int pin)`
+- L96 · `public int netOfWire(int wireIndex)`
+- L98 · `public List<PinRef> pinsOf(int net)`
+- L100 · `public List<Point> junctions()`
+- L102 · `public Set<PinRef> unconnectedPins()`
+- L104 · `private static final class UnionFind`
+- L105 · `private final int[] parent`
+- L107 · `UnionFind(int n)`
+- L112 · `int find(int i)`
+- L120 · `void union(int a, int b)`
+
+`of` tạo mới. Constructor đánh số liên tiếp P chân theo thứ tự component, rồi W dây từ P. `PinRef` dùng ID và vị trí trong pins. `UnionFind` khởi tạo parent[i]=i, `find` nhảy lên ông và nén đường, `union` ghép gốc thứ nhất vào gốc thứ hai, không xếp hạng.
+
+1. Gom `pinsAt` theo Point, hợp nhất các chân đồng tọa độ.
+2. Với mỗi **đỉnh** p dây w, hợp nhất w với các chân tại p và mọi dây khác có `contains(p)`. Hai nội đoạn cắt nhau không được xét nếu không có đỉnh. Dây chồng nhau có đầu thuộc đoạn kia sẽ nối.
+3. `directions` cộng 1 cho đầu, 2 cho đỉnh trong, thêm 2 mỗi khi gặp dây khác đi xuyên p. Cộng số chân tại đó. Từ 3 trở lên vẽ chấm. Ba chân trùng không có dây cũng có chấm. Đây là phép đếm lượt, có thể đếm lặp khi nhiều dây cùng chạm một dây xuyên qua. Thứ tự chấm theo HashMap.
+4. Duyệt lại các phần tử theo chỉ số, cấp net liên tục từ 0 cho mỗi root mới. Lập pinNet, netPins và wireNet. `unconnectedPins` gồm chân có tổng số chân trên net ≤1 dù có dây. `netCount` tính cả dây riêng. `netOf` báo IllegalArgumentException cho chân lạ. `netOfWire` và `pinsOf` dùng chỉ số trực tiếp. `pinsOf/junctions/unconnectedPins` trả bản sao không sửa được.
+
+Với V đỉnh, kiểm tra mỗi đỉnh với tất cả các đoạn có thể tốn $O(V^2)$ ngoài chi phí union-find. Khi kéo chậm, kiểm tra cả số lần App dựng lại Connectivity.
+
+### `core/src/main/java/circuitsim/core/netlist/Problem.java`
+
+- L5 · `public record Problem(Severity severity, String message, String hint, List<String> componentIds)`
+- L6 · `public enum Severity`
+- L8 · `public Problem`
+- L12 · `public static Problem error(String message, String hint, List<String> ids)`
+- L16 · `public static Problem warning(String message, String hint, List<String> ids)`
