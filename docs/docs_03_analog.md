@@ -203,3 +203,58 @@ Một branch từ plus sang minus. Constructor và `setWaveform` gán trực ti�
 - L19 · `public final void setCapacitance(double c)`
 - L25 · `public void reset()`
 - L33 · `public void stamp(Mna m, AnalogState s)`
+- L46 · `public void accept(AnalogState s)`
+- L53 · `public double current(AnalogState s)`
+
+`setCapacitance` yêu cầu C hữu hạn dương. Constructor kiểm initialVoltage hữu hạn rồi reset. `reset` đặt vHist bằng initialVoltage, iHist, geq, ieq bằng 0. `stamp` DC đặt geq=ieq=0 rồi trở về, tương đương hở. Trong quá độ đặt $h=dt$, $v=V_a-V_b$. Từ $i=C\,dv/dt$ với Backward Euler:
+
+$$
+i_k=\frac C h(v_k-v_{k-1})=g_{\rm eq}v_k-i_{\rm eq},\qquad
+g_{\rm eq}=C/h,\quad i_{\rm eq}=g_{\rm eq}v_{\rm Hist}.
+$$
+
+Đóng conductance dương và nguồn dòng **−ieq** từ a sang b. Tại a, RHS nhận +ieq. `accept` tính iHist bằng 0 khi DC hoặc geq·v−ieq trước khi thay vHist bằng v. `current` trả iHist. Không cập nhật lịch sử ở giữa các lượt Newton.
+
+Ví dụ 1 µF, 10 µs, ban đầu 5 V, tải 1 kΩ. $g=0.1$ S, $i_{\rm eq}=0.5$ A, $v_1=0.5/(0.101+\epsilon)\approx4.950495$ V. Dòng tụ khoảng −4.9505 mA. Nếu solveDc trước, R kéo node về 0 và accept ghi đè điện áp ban đầu. Ngay sau reset, vHist=5 vẫn không khiến voltage(node) trả 5 vì prev vừa được xóa.
+
+### `engine/src/main/java/circuitsim/engine/analog/Inductor.java`
+
+- L3 · `public final class Inductor extends AnalogElement`
+- L4 · `private double inductance`
+- L5 · `private final double initialCurrent`
+- L6 · `private double iHist`
+- L8 · `public Inductor(String name, int a, int b, double inductance, double initialCurrent)`
+- L16 · `public final void setInductance(double l)`
+- L22 · `public int branchCount()`
+- L25 · `public void reset()`
+- L30 · `public void stamp(Mna m, AnalogState s)`
+- L42 · `public void accept(AnalogState s)`
+- L47 · `public double current(AnalogState s)`
+
+`setInductance` yêu cầu L hữu hạn dương, initialCurrent hữu hạn do constructor kiểm. `reset` khôi phục iHist. `branchCount` trả 1. `stamp` gọi branchIncidence rồi thêm +1,−1 vào hàng branch tại cột hai node. DC dừng ở đó, $V_a=V_b$ và dòng do KCL quyết định. Quá độ dùng $v=L\,di/dt$:
+
+$$
+V_a-V_b-\frac L h I_k=-\frac L h i_{\rm Hist}.
+$$
+
+Vì vậy hệ số đường chéo branch và RHS đều mang dấu âm cho lịch sử dương. `accept` đọc s.branch vào iHist, `current` trả iHist kể cả trước lần giải đầu tiên. solveDc cũng ghi đè initialCurrent. Đổi L hoặc C bằng setter không tự đổi lịch sử.
+
+### `engine/src/main/java/circuitsim/engine/analog/Diode.java`
+
+- L3 · `public final class Diode extends AnalogElement`
+- L4 · `private static final double THERMAL_VOLTAGE = 0.025852`
+- L5 · `private static final double MAX_EXP_ARG = 40.0`
+- L6 · `private final double saturationCurrent`
+- L7 · `private final double nVt`
+- L8 · `private final double vCrit`
+- L9 · `private double vdLast`
+- L11 · `public Diode(String name, int anode, int cathode, double saturationCurrent, double emission)`
+- L25 · `public boolean isNonlinear()`
+- L28 · `public void reset()`
+- L31 · `public void stamp(Mna m, AnalogState s)`
+- L43 · `private double limit(double vNew, double vOld, AnalogState s)`
+- L59 · `public double current(AnalogState s)`
+- L63 · `private double diodeCurrent(double vd)`
+
+Hai tham số saturationCurrent và emission phải hữu hạn dương. Đặt $I_s$ là dòng bão hòa, $u=nV_T$ với `THERMAL_VOLTAGE = 0.025852` V, $v=V_A-V_K$, $z=v/u$, $M=40$ theo `MAX_EXP_ARG = 40.0` và $\epsilon=\mathrm{GMIN}$. Constructor lưu nVt và $v_{\rm Crit}=u\ln(u/(\sqrt2 I_s))$. `isNonlinear` true, `reset` đặt vdLast=0.
+
