@@ -113,3 +113,158 @@ Constructor giữ name, clone hai mảng net, cấp scheduled và driven theo s�
 - L65 · `public Logic value(int net)`
 - L67 · `public double nextEventTime()`
 - L71 · `void schedule(DigitalElement e, int output, Logic v, double delay)`
+- L80 · `public void wakeAt(DigitalElement e, double t)`
+- L88 · `public void poke(DigitalElement e)`
+- L90 · `public void settleOperatingPoint() throws SimulationException`
+- L99 · `public void runUntil(double t) throws SimulationException`
+- L115 · `private void drainDeltaCyclesAt(double now, boolean initializing) throws SimulationException`
+- L128 · `private void deltaCycle(boolean initializing)`
+
+Constructor cấp netCount ô Z và từng danh sách rỗng. `netCount` là độ dài mảng. `add` append element rồi add Driver cho mọi output có net ≥0. Không kiểm tra trùng, không tự gọi start. Net dương vượt biên làm lỗi sau khi elements đã thay đổi. `value` truy cập thẳng, `time` đọc đồng hồ, `nextEventTime` peek thời gian nhỏ nhất hoặc dương vô cực.
+
+**Khởi tạo hai pha**
+
+1. `reset` đưa time và seq về 0, needsInit=true, zeroDelayMode=false, xóa queue và fill Z. Với từng element gọi clearOutputs rồi reset. Sau khi tất cả đã reset mới start các phần tử không tổ hợp. Giá trị yêu cầu lúc này có thể đang chờ ngay tại 0.
+2. `runUntil` lần đầu tắt needsInit và gọi `drainDeltaCyclesAt(time,true)` để nguồn và FF định mức. Lúc này các cổng tổ hợp không được evaluate qua nhánh anyChanged. Sau đó start toàn bộ cổng tổ hợp đúng một lượt. Chúng có thể thấy Z ở các tầng chưa lan truyền. Những sự kiện mới đi qua vòng xử lý thường.
+
+**Thứ tự và hủy sự kiện.** `Event.compareTo` dùng Double.compare(time, o.time) rồi Long.compare(seq, o.seq) theo hợp đồng `Comparable<Event>` của Event, số seq tăng trước khi chèn. Không gom gần đúng theo epsilon. `schedule` thực hiện theo đúng thứ tự sau:
+
+1. Nếu yêu cầu giống scheduled thì trả ngay, giữ nguyên hạn cũ.
+2. Ghi yêu cầu mới, xóa bằng removeIf tất cả event có đúng cùng instance và output. Không xóa wake.
+3. Nếu mức mới đã bằng driven thì dừng. Đây là cơ chế lọc xung ngắn theo trễ quán tính.
+4. Chèn event tại $t+d$, với $d=0$ khi zeroDelayMode, ngược lại dùng delay đã truyền. Không sửa driven tại đây.
+
+Ví dụ BUFFER đã lái LOW, delay 10 ns. Yêu cầu HIGH lúc 20 ns tạo event 30 ns. Trở về LOW lúc 25 ns xóa event đó, driven vốn LOW nên không cần chèn gì. Nếu chỉ gọi setDelay lúc 25 ns rồi lặp yêu cầu HIGH thì mốc 30 ns vẫn giữ. Tại biên đúng 30 ns, kết quả phụ thuộc lô nào đã được poll.
+
+`wakeAt` yêu cầu t hữu hạn và t≥time, xóa wake cũ của cùng instance trước khi enqueue. Mỗi element chỉ có một lịch wake. `poke` gọi evaluate đồng bộ, không tự drain. `settleOperatingPoint` bật zeroDelayMode trong try, chạy đến time hiện tại rồi tắt trong finally. Nó chỉ tác động các lần schedule mới, không kéo những event tương lai đã xếp về hiện tại và không buộc toàn bộ cổng tính lại.
+
+**Từ một timestamp đến điểm ổn định.** Sau khởi tạo, `runUntil(t)` lặp khi peek.time ≤ t, lấy now từ queue, tăng time bằng max rồi drain tại now với initializing=false. Cuối cùng time=max(time,t), kể cả khi queue rỗng. Mục tiêu quá khứ không tua ngược. API không kiểm tra trực tiếp t hữu hạn, NaN có thể làm hỏng time và vô cực có thể khiến clock chạy mãi.
+
+`drainDeltaCyclesAt` đặt cycles=0 cho mỗi lần gọi. Mỗi vòng còn sự kiện ≤now tăng biến đếm **trước** khi chạy. `MAX_DELTA_CYCLES = 1000` cho phép 1000 lô. Lần 1001 ném SimulationException với culprit là tên element ở đầu queue. Giới hạn đếm lô, không đếm số event. Một chuỗi đủ sâu không có phản hồi cũng có thể vượt ngưỡng. Bộ đếm khởi tạo độc lập với pha thường tại cùng t.
+
+`deltaCycle` lấy thời điểm nhỏ nhất hiện có, rồi:
+
+1. Poll toàn bộ event đến mốc đó. Ghi các output vào driven, gom wake theo thứ tự poll.
+2. Tính lại **mọi** net từ Z qua drivers, so với value cũ và đặt anyChanged nếu ít nhất một net đổi.
+3. Gọi wake trên danh sách đã gom. Event sinh ra ở bước này phải chờ lô kế tiếp dù delay bằng 0.
+4. Nếu anyChanged, evaluate toàn bộ element theo thứ tự add, bỏ qua cổng tổ hợp trong pha khởi tạo. Một phần tử vừa wake vẫn có thể được evaluate lại. schedule loại yêu cầu lặp.
+
+Vì cả lô được resolve trước khi đọc, D và CLK cùng đổi trong một lô thì FF đọc D mới. Hai thay đổi cùng thời gian thực nhưng thuộc hai delta có thể cho kết quả khác. Nếu hai driver đổi mà mức tổng hợp vẫn X, không có evaluate do net đó. Với Q event chờ, N net, D driver, E element, P tổng input được đọc và k event poll, chi phí cơ bản mỗi lô là $O(k\log(Q+1)+N+D)$ cộng $O(E+P)$ khi có thay đổi. Mỗi removeIf còn quét tuyến tính Q. Không có danh sách fan-out để chỉ đánh thức cổng liên quan.
+
+### `engine/src/main/java/circuitsim/engine/digital/LogicInput.java`
+
+- L3 · `public final class LogicInput extends DigitalElement`
+- L4 · `private final boolean initial`
+- L5 · `private boolean high`
+- L7 · `public LogicInput(String name, int output, boolean initial)`
+- L13 · `public boolean isHigh()`
+- L15 · `public void set(DigitalSimulator sim, boolean high)`
+- L21 · `protected void reset()`
+- L24 · `protected void evaluate(DigitalSimulator sim)`
+
+Nguồn không input, một output, delay khởi tạo 0. `initial` final giữ cấu hình, `high` là mức người dùng yêu cầu. `set` ghi high rồi poke, `isHigh` đọc ngay high. `reset` khôi phục initial. `evaluate` gọi out với Logic.of(high). Sau set, muốn đọc dây mới phải runUntil(time).
+
+### `engine/src/main/java/circuitsim/engine/digital/Clock.java`
+
+- L3 · `public final class Clock extends DigitalElement`
+- L4 · `private double frequency`
+- L5 · `private boolean high`
+- L6 · `private double phaseOrigin`
+- L7 · `private long halfCycles`
+- L9 · `public Clock(String name, int output, double frequency)`
+- L14 · `public final void setFrequency(double frequency)`
+- L21 · `public void setFrequency(double frequency, DigitalSimulator sim)`
+- L31 · `protected void reset()`
+- L38 · `protected void start(DigitalSimulator sim)`
+- L46 · `protected void wake(DigitalSimulator sim)`
+- L52 · `private void scheduleNext(DigitalSimulator sim)`
+- L58 · `protected void evaluate(DigitalSimulator sim)`
+
+Cũng không input, một output delay mặc định 0. Constructor gọi `setFrequency(double)` yêu cầu hữu hạn và dương. Overload một tham số chỉ đổi frequency. Overload có sim đổi frequency trước, nếu sim khác null thì neo phaseOrigin vào sim.time(), đặt halfCycles=0 và scheduleNext, giữ high. `reset` đặt high=false, phaseOrigin và halfCycles bằng 0 nhưng giữ tần số hiện hành. `start` neo lại tại giờ simulator, evaluate mức hiện hành và đặt lịch. `wake` đảo high, evaluate rồi đặt lịch. `evaluate` dùng out nên thay delay kế thừa có thể trì hoãn cạnh.
+
+`scheduleNext` tăng long halfCycles trước khi đặt
+
+$$
+t_k=t_{\mathrm{origin}}+k(0.5/f),\quad k=1,2,\ldots
+$$
+
+Tính từ mốc cố định hạn chế sai số cộng dồn. Với 1 kHz, wake đầu tại 0.5 ms. Lô wake đảo high, lô tiếp tại cùng thời điểm mới cập nhật net, sau đó FF có thể phát Q trễ. Tần số cực lớn ở thời gian lớn có thể cho cùng timestamp do độ phân giải double. Tần số quá nhỏ có thể làm thời điểm wake vô cực và bị từ chối.
+
+### `engine/src/main/java/circuitsim/engine/digital/Gate.java`
+
+- L3 · `public final class Gate extends DigitalElement`
+- L4 · `public enum Type`
+- L6 · `private final Type type`
+- L8 · `public Gate(String name, Type type, int[] inputs, int output, double delay)`
+- L18 · `boolean isCombinational()`
+- L21 · `protected void evaluate(DigitalSimulator sim)`
+- L27 · `public static Logic compute(Type type, Logic... v)`
+- L37 · `private static Logic and(Logic[] v)`
+- L46 · `private static Logic or(Logic[] v)`
+- L55 · `private static Logic xor(Logic[] v)`
+
+Constructor đòi ít nhất một input, NOT/BUFFER đúng một, ba kiểu còn lại hỗ trợ nhiều input. `isCombinational` true. `evaluate` cấp Logic[] tạm, đọc tất cả in rồi out kết quả `compute`. API compute trực tiếp không có kiểm tra độ dài của constructor.
+
+| Type | Quy tắc |
+|---|---|
+| AND | `and` dừng ngay khi gặp LOW. Nếu không, trả X khi có mức khác HIGH, còn lại HIGH. |
+| OR | `or` dừng khi gặp HIGH. Nếu không, trả X khi có mức khác LOW, còn lại LOW. |
+| XOR | `xor` trả X khi gặp mức không biết, nếu biết hết thì đảo cờ odd mỗi lần gặp HIGH. |
+| NOT | asInput rồi not trên phần tử 0 |
+| BUFFER | asInput trên phần tử 0, Z không đi xuyên thành Z |
+
+Gọi compute với mảng rỗng cho AND=HIGH, OR=XOR=LOW theo giá trị khởi đầu, NOT/BUFFER lỗi chỉ số. Type null không được chặn trước switch.
+
+### `engine/src/main/java/circuitsim/engine/digital/FlipFlop.java`
+
+- L3 · `public final class FlipFlop extends DigitalElement`
+- L4 · `public enum Type`
+- L6 · `private final Type type`
+- L7 · `private Logic q = Logic.LOW`
+- L8 · `private Logic lastClock = Logic.X`
+- L10 · `public FlipFlop(String name, Type type, int[] inputs, int q, int qBar, double delay)`
+- L18 · `private int clockInput()`
+- L21 · `protected void reset()`
+- L27 · `protected void start(DigitalSimulator sim)`
+- L34 · `protected void evaluate(DigitalSimulator sim)`
+- L46 · `private Logic next(Logic j, Logic k)`
+- L54 · `private void drive(DigitalSimulator sim)`
+
+Type D cần tối thiểu hai input [D,CLK], JK tối thiểu ba [J,CLK,K]. Input thừa bị bỏ qua. `clockInput` luôn 1. Output nội bộ 0 là Q và 1 là Q̅. `reset` đặt q LOW, lastClock X. `start` lấy clock qua in và yêu cầu ngay q và q.not() bằng outImmediate nên Q xác định sau drain t=0.
+
+`evaluate` chỉ chốt khi lastClock LOW và clk HIGH. X→HIGH, Z→HIGH và cạnh xuống đều không chốt. D lấy in(0). JK gọi `next` theo bảng. Luôn cập nhật lastClock rồi `drive` cả hai output qua delay.
+
+| J | K | q kế |
+|---|---|---|
+| LOW | LOW | giữ q |
+| LOW | HIGH | LOW |
+| HIGH | LOW | HIGH |
+| HIGH | HIGH | q.not() |
+| Một chân không biết | bất kỳ tổ hợp có X hoặc Z | X |
+
+q thay đổi trước driven. Hai cạnh lên cách nhau dưới delay có thể triệt tiêu xung Q quan sát được trong khi q đã đổi hai lần. Không mô hình hóa setup/hold hay metastability.
+
+### `engine/src/main/java/circuitsim/engine/Simulator.java`
+
+- L6 · `public final class Simulator`
+- L7 · `private final AnalogSolver analog`
+- L8 · `private final DigitalSimulator digital`
+- L9 · `private double time`
+- L11 · `public Simulator(AnalogSolver analog, DigitalSimulator digital)`
+- L17 · `public AnalogSolver analog()`
+- L19 · `public DigitalSimulator digital()`
+- L21 · `public double time()`
+- L23 · `public void reset()`
+- L29 · `public void solveOperatingPoint() throws SimulationException`
+- L34 · `public void step(double dt) throws SimulationException`
+
+Constructor giữ hai solver nullable và reset ngay. `analog/digital` trả instance sống, `time` trả đồng hồ riêng. `reset` đặt 0 rồi reset analog và digital nếu có. `solveOperatingPoint` gọi settleOperatingPoint trước solveDc, không tự reset, không tiến thời gian. `step` bác dt không dương hoặc không hữu hạn. Nếu có analog, advance trước rồi đọc lại analog.time() kể cả khi đã chia nhỏ bước. Nếu chỉ có số hoặc cả hai null, cộng dt trực tiếp. Cuối cùng runUntil(time) nếu có digital.
+
+Không có rollback chung. Nếu analog ném lỗi sau một phần bước, đồng hồ Simulator chưa cập nhật. Nếu digital lỗi, đồng hồ Simulator đã tăng và digital có thể mới đi được một phần. Reset hoặc tạo phiên mới trước khi tiếp tục sau lỗi.
+
+## 4. Hợp đồng bàn giao
+
+- `CircuitCompiler.Run.build` cấp net số liên tục từ 0, tạo DigitalSimulator nếu có net hoặc element, add trước khi tạo Simulator. Dây riêng không cấp net số. Lamp chỉ đọc net, không có element. Chân lẻ vẫn có thể có net thật nhưng không có driver.
+- `Parts.gate` truyền input trước output. Gate và FlipFlop của registry mặc định 10n s và kiểm tra POSITIVE. API Engine cho delay 0 nên có thể kiểm vòng tức thời bằng JUnit. `Clock` mặc định 1 Hz, `LogicInput` mặc định false trong registry.
+- `CompiledCircuit.toggle` gọi Binding của logic-switch, sau đó runUntil tại giờ hiện hành. Việc này đủ đổi dây trực tiếp. Cổng có delay phía sau chờ các bước tương lai. `snapshot` lấy value theo ánh xạ digitalNet, không lấy output của riêng nguồn.
+- `SimulationController.tick` có thể gọi nhiều step trước một lần chụp. Nếu dt lớn hơn chu kỳ clock, DigitalSimulator vẫn xử lý các cạnh ở giữa. UI chỉ thấy mẫu cuối. `SimulationException.getMessage()`, `hint()` và `culprit()` chuyển thành Problem. Một lỗi IllegalArgumentException cấu hình không đi theo cùng nhánh.
