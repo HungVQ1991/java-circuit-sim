@@ -258,3 +258,58 @@ Vì vậy hệ số đường chéo branch và RHS đều mang dấu âm cho l�
 
 Hai tham số saturationCurrent và emission phải hữu hạn dương. Đặt $I_s$ là dòng bão hòa, $u=nV_T$ với `THERMAL_VOLTAGE = 0.025852` V, $v=V_A-V_K$, $z=v/u$, $M=40$ theo `MAX_EXP_ARG = 40.0` và $\epsilon=\mathrm{GMIN}$. Constructor lưu nVt và $v_{\rm Crit}=u\ln(u/(\sqrt2 I_s))$. `isNonlinear` true, `reset` đặt vdLast=0.
 
+`diodeCurrent` và đạo hàm dùng trong stamp:
+
+$$
+I(v)=I_s\begin{cases}
+e^z-1 & z\le M\\
+e^M(1+z-M)-1 & z>M
+\end{cases}+\epsilon v,\qquad
+g(v)=I_s e^{\min(z,M)}/u+\epsilon.
+$$
+
+Đoạn trên 40 là tiếp tuyến liên tục cả giá trị và độ dốc, không chặn dòng ở một hằng số. GMIN của diode nằm **giữa hai cực**, độc lập GMIN từng node xuống đất. `current` tính theo điện áp thực trong s, không dùng vdLast.
+
+`stamp` lấy vNew từ x. Ở iteration 0 đặt vdLast=vNew trước khi gọi `limit` nên lần đầu không hạn chế bước nhảy. Gọi $w=v_{\rm Old}$ và $a=1+(v_{\rm New}-w)/u$. Chỉ khi $v_{\rm New}>\max(v_{\rm Crit},u)$ và $|v_{\rm New}-w|>2u$ mới markLimited và chọn
+
+$$
+v_*=\begin{cases}
+w+u\ln a & w>0,\ a>0\\
+v_{\rm Crit} & w>0,\ a\le0\\
+u\ln(v_{\rm New}/u)& w\le0.
+\end{cases}
+$$
+
+Ngoài điều kiện đó $v_*=v_{\rm New}$. Ghi vdLast bằng $v_*$. Tuyến tính hóa $I(v)\approx g(v_*)v+[I(v_*)-g(v_*)v_*]$. Phần trong ngoặc là đối số current có dấu, còn độ dốc vào conductance. Với $I_s=10^{-14}$ A, n=1 và bước thử 0→5 V ở vòng sau, điểm stamp giảm còn khoảng 0.136 V. Chỉ giới hạn điểm tuyến tính hóa, không ghi trực tiếp 0.136 vào vector nghiệm.
+
+### `engine/src/main/java/circuitsim/engine/analog/OpAmp.java`
+
+- L3 · `public final class OpAmp extends AnalogElement`
+- L4 · `private final double gain`
+- L5 · `private final double mid`
+- L6 · `private final double half`
+- L7 · `private final double center`
+- L8 · `private final double band`
+- L9 · `private double vdLast`
+- L10 · `private int crossings`
+- L11 · `private int snaps`
+- L13 · `public OpAmp(String name, int plus, int minus, int out, double gain, double vMax, double vMin)`
+- L27 · `public int branchCount()`
+- L30 · `public boolean isNonlinear()`
+- L33 · `public void reset()`
+- L39 · `private double output(double vd)`
+- L43 · `private double slope(double vd)`
+- L49 · `public void stamp(Mna m, AnalogState s)`
+- L79 · `public double current(AnalogState s)`
+
+Ba node lần lượt plus, minus, out. Gain A hữu hạn dương, hai rail hữu hạn và vMax>vMin. Constructor tính $m=(V_{\max}+V_{\min})/2$, $h=(V_{\max}-V_{\min})/2$, center $c=m/A$, band $b=h/A$. Một branch từ out tới 0, phi tuyến. Với $v=V_+-V_-$:
+
+$$
+F(v)=m+h\tanh((Av-m)/h),\qquad
+F'(v)=A[1-\tanh^2((Av-m)/h)].
+$$
+
+`output` và `slope` trả hai biểu thức trên. Với rail không đối xứng, tâm chuyển tiếp ở c, không mặc định $F(0)=0$. `stamp` thêm branchIncidence(out,0,branch), không lấy dòng từ input. Hàng branch là $V_o-gV_++gV_-=F(v_*)-gv_*$ với $g=F'(v_*)$. `current` đọc dòng nhánh hướng từ output về đất.
+
+`reset` xóa vdLast, crossings, snaps. Iteration 0 đặt vdLast bằng điện áp thử và xóa hai bộ đếm. Ở mỗi lượt, chỉ khi $(v_{\rm Last}-c)(v-c)<0$ và $|v-v_{\rm Last}|>4b$ mới tăng crossings. Từ lần thứ hai nếu snaps<3, kéo điểm stamp về c, tăng snaps, markLimited. Nếu nhánh đó không chạy và crossings>6, thay đổi từ vdLast theo dấu của hiệu với độ lớn $\max(4b,0.25|v_{\rm Last}-c|)$ rồi markLimited. Lưu điểm đã sửa làm vdLast. Mục tiêu là thoát tình trạng hai tiếp tuyến bão hòa luân phiên, đồng thời cho phép lần chuyển rail đầu của phản hồi dương.
+
