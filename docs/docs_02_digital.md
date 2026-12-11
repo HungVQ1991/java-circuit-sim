@@ -238,3 +238,33 @@ Type D cần tối thiểu hai input [D,CLK], JK tối thiểu ba [J,CLK,K]. Inp
 |---|---|---|
 | LOW | LOW | giữ q |
 | LOW | HIGH | LOW |
+| HIGH | LOW | HIGH |
+| HIGH | HIGH | q.not() |
+| Một chân không biết | bất kỳ tổ hợp có X hoặc Z | X |
+
+q thay đổi trước driven. Hai cạnh lên cách nhau dưới delay có thể triệt tiêu xung Q quan sát được trong khi q đã đổi hai lần. Không mô hình hóa setup/hold hay metastability.
+
+### `engine/src/main/java/circuitsim/engine/Simulator.java`
+
+- L6 · `public final class Simulator`
+- L7 · `private final AnalogSolver analog`
+- L8 · `private final DigitalSimulator digital`
+- L9 · `private double time`
+- L11 · `public Simulator(AnalogSolver analog, DigitalSimulator digital)`
+- L17 · `public AnalogSolver analog()`
+- L19 · `public DigitalSimulator digital()`
+- L21 · `public double time()`
+- L23 · `public void reset()`
+- L29 · `public void solveOperatingPoint() throws SimulationException`
+- L34 · `public void step(double dt) throws SimulationException`
+
+Constructor giữ hai solver nullable và reset ngay. `analog/digital` trả instance sống, `time` trả đồng hồ riêng. `reset` đặt 0 rồi reset analog và digital nếu có. `solveOperatingPoint` gọi settleOperatingPoint trước solveDc, không tự reset, không tiến thời gian. `step` bác dt không dương hoặc không hữu hạn. Nếu có analog, advance trước rồi đọc lại analog.time() kể cả khi đã chia nhỏ bước. Nếu chỉ có số hoặc cả hai null, cộng dt trực tiếp. Cuối cùng runUntil(time) nếu có digital.
+
+Không có rollback chung. Nếu analog ném lỗi sau một phần bước, đồng hồ Simulator chưa cập nhật. Nếu digital lỗi, đồng hồ Simulator đã tăng và digital có thể mới đi được một phần. Reset hoặc tạo phiên mới trước khi tiếp tục sau lỗi.
+
+## 4. Hợp đồng bàn giao
+
+- `CircuitCompiler.Run.build` cấp net số liên tục từ 0, tạo DigitalSimulator nếu có net hoặc element, add trước khi tạo Simulator. Dây riêng không cấp net số. Lamp chỉ đọc net, không có element. Chân lẻ vẫn có thể có net thật nhưng không có driver.
+- `Parts.gate` truyền input trước output. Gate và FlipFlop của registry mặc định 10n s và kiểm tra POSITIVE. API Engine cho delay 0 nên có thể kiểm vòng tức thời bằng JUnit. `Clock` mặc định 1 Hz, `LogicInput` mặc định false trong registry.
+- `CompiledCircuit.toggle` gọi Binding của logic-switch, sau đó runUntil tại giờ hiện hành. Việc này đủ đổi dây trực tiếp. Cổng có delay phía sau chờ các bước tương lai. `snapshot` lấy value theo ánh xạ digitalNet, không lấy output của riêng nguồn.
+- `SimulationController.tick` có thể gọi nhiều step trước một lần chụp. Nếu dt lớn hơn chu kỳ clock, DigitalSimulator vẫn xử lý các cạnh ở giữa. UI chỉ thấy mẫu cuối. `SimulationException.getMessage()`, `hint()` và `culprit()` chuyển thành Problem. Một lỗi IllegalArgumentException cấu hình không đi theo cùng nhánh.
