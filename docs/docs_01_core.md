@@ -68,3 +68,303 @@ Ba số đều hữu hạn. `timeStep` và `speed` dương, `stopTime` không â
 
 - L8 · `public final class Circuit`
 - L9 · `private final List<Component> components`
+- L10 · `private final List<Wire> wires`
+- L11 · `private SimulationSettings settings`
+- L13 · `public Circuit()`
+- L17 · `public Circuit(List<Component> components, List<Wire> wires, SimulationSettings settings)`
+- L23 · `public List<Component> components()`
+- L25 · `public List<Wire> wires()`
+- L27 · `public SimulationSettings settings()`
+- L29 · `public void setSettings(SimulationSettings settings)`
+- L31 · `public Circuit copy()`
+- L33 · `public Optional<Component> find(String id)`
+- L37 · `public void replace(Component updated)`
+- L47 · `public String nextId(String prefix)`
+- L65 · `public boolean equals(Object o)`
+- L71 · `public int hashCode()`
+
+Constructor rỗng dùng DEFAULT. Constructor đủ sao danh sách vào hai ArrayList và kiểm tra settings khác null. `components`, `wires` trả danh sách sống, không chặn phần tử null hay tên trùng. `settings` đọc và `setSettings` thay tham chiếu khác null. `find` trả Optional đầu tiên đúng ID. `replace` thay đúng vị trí đầu tiên hoặc ném IllegalArgumentException. `copy` không giữ alias danh sách.
+
+`nextId` duyệt hậu tố sau prefix bằng `Long.parseLong`, bỏ qua lỗi, lấy lớn nhất từ mốc 0 rồi tăng đến tên chưa dùng. R1,R3 sinh R4, xóa R3 có thể tái dùng tên. Không bảo vệ tràn long. `equals` và `hashCode` gồm cả hai danh sách có thứ tự và settings, nên sửa mạch khi đang dùng làm khóa hash sẽ phá tra cứu.
+
+### `core/src/main/java/circuitsim/core/model/Wire.java`
+
+- L6 · `public record Wire(List<Point> points)`
+- L7 · `public Wire`
+- L18 · `public Point start()`
+- L20 · `public Point end()`
+- L22 · `public Wire translate(int dx, int dy)`
+- L26 · `public boolean contains(Point p)`
+- L33 · `public boolean passesThrough(Point p)`
+- L37 · `public static boolean onSegment(Point a, Point b, Point p)`
+- L43 · `private static boolean between(int v, int a, int b)`
+- L45 · `public static Wire route(List<Point> raw)`
+
+`List.copyOf` chặn null. Cần ít nhất hai điểm, hai điểm kề khác nhau và chung đúng một trong hai tọa độ. Cho phép tự cắt và quay đầu. `start/end` lấy hai đầu, `translate` dịch mọi điểm. `between` tính cả biên theo min/max. `onSegment` kiểm tra trục cố định và khoảng còn lại. `contains` quét mọi đoạn. `passesThrough` yêu cầu có chứa nhưng điểm không xuất hiện trong toàn danh sách đỉnh.
+
+`route` thực hiện hai lượt. Từ $(x_0,y_0)$ tới $(x_1,y_1)$ chéo thì thêm $(x_1,y_0)$ trước. Tiếp đó bỏ bản sao liên tiếp và bỏ b trong a,b,p thẳng hàng nếu b nằm giữa a,p. Đường quay ngược 0→5→2 giữ 5. Dưới hai điểm trả null. Xóa điểm thẳng hàng cũng xóa khả năng nối một chân tại điểm đó nếu không có đỉnh dây nào khác.
+
+### `core/src/main/java/circuitsim/core/edit/Edits.java`
+
+- L19 · `public final class Edits`
+- L20 · `private Edits()`
+- L22 · `public static Component place(Circuit c, String type, int x, int y, int rotation)`
+- L29 · `public static void move(Circuit c, Set<String> componentIds, Set<Wire> wires, int dx, int dy)`
+- L34 · `public static void rotate(Circuit c, Set<String> componentIds)`
+- L38 · `private static void relocate(Circuit c, Set<String> ids, Set<Wire> selectedWires, UnaryOperator<Component> change, UnaryOperator<Wire> wireChange)`
+- L123 · `private static List<Wire> splitAt(Wire w, List<Wire> allWires, Set<Point> allPins)`
+- L167 · `private static Point delta(Point from, Point to)`
+- L169 · `public static void delete(Circuit c, Set<String> componentIds, Set<Wire> wires)`
+
+`place` tra Parts, cấp tên theo prefix, lấy mặc định và append. `delete` loại tất cả ID và dây thuộc hai tập, có thể để dây cụt. Dây so theo chuỗi điểm có thứ tự nên hai dây giống hệt cùng bị chọn. `move` bỏ qua delta 0, còn lại truyền hai phép dịch. `rotate` tăng một lượt quanh gốc riêng của mỗi component, tập dây chọn rỗng.
+
+**Trình tự của relocate**
+
+1. Tính vị trí cũ của mọi chân. Ghi chân đứng yên vào `stationaryPins`, mỗi tọa độ di chuyển ánh xạ tới danh sách đích `pinMoves` theo thứ tự component và chân. Thay component ngay trong danh sách.
+2. Lưu tất cả đỉnh cũ vào `wireVertices`. Chỉ gọi `splitAt` cho dây không được chọn có đầu hoặc cuối bị kéo. Với từng đoạn, tìm đỉnh của dây khác theo phép so đối tượng `other != w` nằm hẳn bên trong, sắp theo $|x-x_a|+|y-y_a|$, cắt và dùng lại mỗi mốc làm đầu đoạn sau. Tại góc có sẵn, cắt nếu có chân cũ hoặc dây khác chứa góc. Chân đơn thuần giữa đoạn không tạo vết cắt.
+3. Dây chọn được biến đổi trọn vẹn. Dây không có đầu di chuyển được giữ và ghi vào `stationaryWires`. Nếu cả hai đầu có cùng `delta` (đích đầu tiên trừ gốc), dịch cả đoạn. Các trường hợp còn lại thay đầu tương ứng bằng đích đầu tiên, giữ điểm giữa rồi route, bỏ kết quả null.
+4. Khử trùng đích từng gốc. Nếu có chân đứng yên, đỉnh dây đứng yên, hoặc dây đứng yên đi qua **và** gốc là đỉnh dây cũ, nối gốc tới từng đích khác nó. Nếu không còn điểm neo và có nhiều đích, nối đích đầu với các đích sau. Cuối cùng clear rồi addAll. Thứ tự cầu nối phụ thuộc HashMap, không dùng nó làm định danh.
+
+Ví dụ dây (4,0)–(10,0) có nhánh tại (7,0). Kéo đầu trái xuống 2 tạo đoạn (4,2)→(7,2)→(7,0), giữ (7,0)→(10,0). Nếu bỏ bước tách, điểm gấp mới sẽ dời sang x=10 và mất nhánh. Thuật toán không tìm đường tránh vật cản. Đỉnh mới vẫn có thể chạm dây ngoài ý muốn.
+
+### `core/src/main/java/circuitsim/core/parts/PinDef.java`
+
+- L5 · `public record PinDef(String name, int x, int y, Kind kind)`
+- L6 · `public enum Kind`
+- L9 · `public boolean isDigital()`
+- L12 · `public Point offset()`
+- L14 · `static PinDef analog(String name, int x, int y)`
+- L16 · `static PinDef in(String name, int x, int y)`
+- L18 · `static PinDef out(String name, int x, int y)`
+
+`analog/in/out` là factory nội bộ lần lượt gán ANALOG, DIGITAL_IN, DIGITAL_OUT. `Kind.isDigital` đúng với hai loại sau. `offset` tạo Point cục bộ. Constructor mặc định không kiểm tra tên hoặc kind.
+
+### `core/src/main/java/circuitsim/core/parts/PropertyDef.java`
+
+- L5 · `public record PropertyDef(String key, String label, String defaultValue, String unit, Kind kind, List<String> choices)`
+- L6 · `public enum Kind`
+- L13 · `public PropertyDef`
+- L17 · `static PropertyDef number(String key, String label, String def, String unit)`
+- L21 · `static PropertyDef positive(String key, String label, String def, String unit)`
+- L25 · `static PropertyDef flag(String key, String label, boolean def)`
+- L29 · `static PropertyDef choice(String key, String label, List<String> choices)`
+- L33 · `public String validate(String text)`
+
+`number` nhận mọi số hữu hạn do Values đọc được, `positive` thêm điều kiện $v>0$. `flag` lưu mặc định dạng true/false. `choice` lấy phần tử đầu, danh sách rỗng gây lỗi. Tất cả sao choices. `validate` báo chuỗi lỗi nếu null, strip hai đầu, so BOOLEAN đúng chữ thường và CHOICE đúng chữ hoa/thường. Kiểu số chuyển lỗi parse thành thông báo. Trả null khi hợp lệ. Đơn vị chỉ phục vụ hiển thị.
+
+### `core/src/main/java/circuitsim/core/parts/Values.java`
+
+- L7 · `public final class Values`
+- L8 · `private static final Pattern NUMBER`
+- L12 · `private Values()`
+- L14 · `public static double parse(String text)`
+- L28 · `public static boolean hasUnit(String text)`
+- L34 · `private static double multiplier(String p)`
+- L50 · `private static final String[] PREFIXES = {"f", "p", "n", "µ", "m", "", "k", "M", "G", "T"}`
+- L52 · `public static String format(double v, String unit)`
+
+`NUMBER` buộc khớp toàn bộ bằng matches. Nhóm 1 cho dấu tùy chọn, số như 1., .5, 1.2 và số mũ e/E có thể kèm dấu. Nhóm 2 và 3 tùy chọn, có thể cách nhau bằng khoảng trắng.
+
+| Tiền tố của multiplier | f | p | n | u, µ, μ | m | k,K | M, meg, Meg, MEG | G | T |
+|---|---|---|---|---|---|---|---|---|---|
+| Lũy thừa của 10 | −15 | −12 | −9 | −6 | −3 | 3 | 6 | 9 | 12 |
+
+`parse` bác null/trắng, sai cú pháp hoặc kết quả không hữu hạn sau nhân. Underflow về 0 vẫn hợp lệ với NUMBER. Đơn vị gồm ohm/Ohm/OHM có thể thêm s thường, Ω/Ω, Hz/hz/HZ và F,H,V,A,S hai dạng hoa thường. `hasUnit` chỉ kiểm tra nhóm 3, không thử độ hữu hạn. `10f` là femto, `10uf` là microfarad. `5V` vẫn qua kiểm tra giá trị điện trở vì không kiểm tra thứ nguyên.
+
+`format` xử lý trước NaN thành —, vô cực thành ±∞ (dương in ∞), 0 chỉ thêm đơn vị nếu có. Còn lại $e=\mathrm{clamp}(\lfloor\log_{10}|v|/3\rfloor,-5,4)$, $s=v/1000^e$. Nếu $|s|\ge999.5$ và e<4, tăng e rồi tính lại. Dùng Locale.ROOT, 0 chữ số thập phân từ 99.95, 1 từ 9.995, còn lại 2. Ghép `PREFIXES[e+5]` và unit (null thành rỗng), thêm khoảng cách khi hậu tố khác rỗng. Định dạng làm tròn nên không dùng để lưu trạng thái.
+
+### `core/src/main/java/circuitsim/core/parts/PartDef.java`
+
+- L10 · `public record PartDef(String id, String name, String category, String prefix, List<PinDef> pins, List<PropertyDef> properties, int[] bounds, int[][] dcPaths, boolean sourceLike, String mainValue, Builder builder)`
+- L14 · `public interface Builder`
+- L15 · `Binding build(BuildContext ctx)`
+- L18 · `public PartDef`
+- L28 · `public int[] bounds()`
+- L31 · `public int[][] dcPaths()`
+- L37 · `public boolean isDigital()`
+- L41 · `public PropertyDef property(String key)`
+- L45 · `public Map<String, String> defaultProperties()`
+- L51 · `public Point pinPosition(Component c, int i)`
+- L56 · `public int[] worldBounds(Component c)`
+- L64 · `public boolean isGround()`
+
+Sao pins/properties, clone bounds và từng hàng dcPaths ở đầu vào và accessor. `property` lấy khóa đầu hoặc null, `defaultProperties` trả map mới theo thứ tự khai báo. `isDigital` đòi ít nhất một chân số và không có chân analog. `isGround` so ID. `pinPosition` tính $P=C+R_r p$. `worldBounds` quay hai góc đối diện, lấy min/max từng trục rồi dịch, đúng vì chỉ quay bội 90°. Không kiểm tra độ dài bounds, chỉ số dcPaths hay mainValue. `Builder.build` trả Binding và có thể thêm element qua context.
+
+### `core/src/main/java/circuitsim/core/parts/BuildContext.java`
+
+- L6 · `public interface BuildContext`
+- L7 · `String name()`
+- L9 · `int node(int pin)`
+- L11 · `int net(int pin)`
+- L13 · `double number(String key)`
+- L15 · `boolean flag(String key)`
+- L17 · `String text(String key)`
+- L19 · `void add(AnalogElement e)`
+- L21 · `void add(DigitalElement e)`
+
+`name` trả ID instance. `node/net` nhận **chỉ số chân** từ 0, trả chỉ số analog/digital. `text/number/flag` đọc khóa trong cùng component. Hai overload `add` đăng ký element theo miền. Việc trả Binding riêng không tự đăng ký element.
+
+### `core/src/main/java/circuitsim/core/parts/Binding.java`
+
+- L6 · `public interface Binding`
+- L7 · `Binding NONE = new Binding() {}`
+- L9 · `default AnalogElement measured()`
+- L11 · `default boolean toggleable()`
+- L13 · `default void toggle(Simulator sim)`
+- L15 · `default boolean isOn()`
+
+`NONE` là đối tượng dùng chung với `measured` null, `toggleable/isOn` false, `toggle` rỗng. Binding có đo phải trả đúng instance đã add. Binding công tắc đóng trên instance đó để các lần đọc phản ánh cùng phiên.
+
+### `core/src/main/java/circuitsim/core/parts/Parts.java`
+
+- L35 · `public final class Parts`
+- L36 · `public static final String GROUND = "ground"`
+- L37 · `public static final String VOLTAGE_PROBE = "voltage-probe"`
+- L38 · `public static final String AMMETER = "ammeter"`
+- L39 · `public static final String LAMP = "lamp"`
+- L40 · `public static final String LED = "led"`
+- L42 · `public static final Map<String, Double> LED_COLORS`
+- L45 · `private static final Map<String, PartDef> BY_ID = new LinkedHashMap<>()`
+- L46 · `private static final int[][] TWO_PIN_PATH = {{0, 1}}`
+- L47 · `private static final int[][] NO_PATH = {}`
+- L48 · `private static final int[] TWO_PIN_BOUNDS = {0, -1, 4, 1}`
+- L50 · `private Parts()`
+- L52 · `public static Collection<PartDef> all()`
+- L54 · `public static Optional<PartDef> find(String id)`
+- L56 · `public static PartDef get(String id)`
+- L62 · `private static void register(PartDef d)`
+- L66 · `private static Binding fixed(AnalogElement e)`
+- L68 · `public AnalogElement measured()`
+- L72 · `private static Binding twoPinSource(BuildContext ctx, Function<BuildContext, Waveform> waveform)`
+- L78 · `private static Binding gate(BuildContext ctx, Gate.Type type, int inputs)`
+- L85 · `private static final double LED_CURRENT_AT_VF = 0.01`
+- L86 · `private static final double LED_EXP_ARG_AT_VF = 30`
+- L88 · `private static double ledEmission(String color)`
+- L93 · `private static double ledSaturationCurrent()`
+- L97 · `static { … }`
+- L151 · `public AnalogElement measured()`
+- L152 · `public boolean toggleable()`
+- L153 · `public boolean isOn()`
+- L154 · `public void toggle(Simulator sim)`
+- L215 · `public boolean toggleable()`
+- L216 · `public boolean isOn()`
+- L217 · `public void toggle(Simulator sim)`
+
+`BY_ID` là LinkedHashMap riêng. `register` put rồi ném IllegalStateException nếu trùng khi khởi tạo lớp. `all` là view chỉ đọc theo thứ tự đăng ký, `find` trả Optional, `get` ném IllegalArgumentException nếu thiếu. `fixed` chỉ override measured. `twoPinSource` tạo VoltageSource bằng waveform factory, add rồi fixed. `gate` dùng các chân đầu làm input và chân ngay sau làm output. Bảng dùng dấu ★ chỉ mainValue, + sau khóa nghĩa là POSITIVE. Các chân đôi mặc định ở (0,0),(4,0), bounds [0,−1,4,1]. Đường DC 01 nghĩa là `{{0,1}}`. Ký hiệu ∅ tương ứng NO_PATH.
+
+| ID / prefix | Chân theo thứ tự và thuộc tính | Builder và đường DC |
+|---|---|---|
+| resistor / R | a,b · resistance+ 1k Ω ★ | Resistor, 01 |
+| capacitor / C | a,b · capacitance+ 1u F ★, initialVoltage 0 V | Capacitor, ∅ |
+| inductor / L | a,b · inductance+ 1m H ★, initialCurrent 0 A | Inductor, 01 |
+| dc-voltage / V | +,− · voltage 5 V ★ | Waveform.Dc, 01, sourceLike |
+| ac-voltage / V | +,− · amplitude+ 1 V, frequency+ 1k Hz ★, offset 0 V | Waveform.Sine theo thứ tự trên, 01, sourceLike |
+| ground / GND | gnd(0,0), [−1,0,1,2] | NONE, 0 nối −1 |
+| switch / S | a,b · closed false | Switch, 01 kể cả khi mở. measured và isOn đọc s, toggle đảo setClosed |
+| diode / D | anode,cathode · is+ 10f A, n+ 1 | Diode, 01 |
+| led / D | anode,cathode · color ★ mặc định red | Diode, 01 |
+| opamp / U | +(0,−1), −(0,1), out(4,0), [0,−2,4,2] · gain+ 100k, vPos 15 V, vNeg −15 V | OpAmp, chỉ 2 nối −1 |
+| ammeter / A | in,out | VoltageSource Dc(0), 01, sourceLike |
+| voltage-probe / P | in(0,0), [0,−2,2,0] | NONE, ∅ |
+| and, or, xor / G | A(0,−1), B(0,1), Y(4,0), [0,−2,4,2] | Gate theo Type, hai input |
+| not, buffer / G | A,Y | Gate một input |
+| logic-switch / SW | Y(2,0), [−1,−1,2,1] · on false | LogicInput, isOn đọc isHigh, toggle gọi set với digital |
+| clock / CLK | Y như SW · frequency+ 1 Hz ★ | Clock |
+| lamp / L | A(0,0), [0,−1,3,1] | NONE, chỉ đọc net |
+| dff / FF | D(0,0), CLK(0,2), Q(5,0), Q̅(5,2) | FlipFlop.Type.D, input 0,1 |
+| jkff / FF | J(0,0), CLK(0,1), K(0,2), Q và Q̅ như D | FlipFlop.Type.JK, input 0,1,2 |
+
+Hai FF có bounds [0,−1,5,3]. FF và Gate dùng `delay` dương 10n s. Tất cả Logic không có dcPaths và không đo dòng. Enum chính xác cho D là `FlipFlop.Type.D`. Các prefix dùng chung có chung dãy ID. Khi thêm loại, đồng bộ category của palette, hình ký hiệu, mainValue, hướng chân và kiểm tra vòng nguồn.
+
+`LED_COLORS` cho red 1.8, green 2.1, yellow 2.0, blue/white 3.0 V. `ledEmission` lấy mặc định 1.8 nếu thiếu màu và tính $n=V_f/(30\cdot0.025852)$. `ledSaturationCurrent` lấy $I_s=0.01/e^{30}$. Theo Shockley, $I(V_f)=0.01(1-e^{-30})$ A. Màu ảnh hưởng đặc tuyến điện. Giá trị ngoài choices thường bị chặn trước khi tới fallback.
+
+### `core/src/main/java/circuitsim/core/netlist/Connectivity.java`
+
+- L17 · `public final class Connectivity`
+- L18 · `public record PinRef(String componentId, int pin)`
+- L20 · `private final Map<PinRef, Integer> pinNet = new HashMap<>()`
+- L21 · `private final int[] wireNet`
+- L22 · `private final int netCount`
+- L23 · `private final List<Point> junctions = new ArrayList<>()`
+- L24 · `private final Set<PinRef> unconnected = new LinkedHashSet<>()`
+- L25 · `private final List<List<PinRef>> netPins = new ArrayList<>()`
+- L27 · `private Connectivity(Circuit c)`
+- L86 · `public static Connectivity of(Circuit c)`
+- L88 · `public int netCount()`
+- L90 · `public int netOf(String componentId, int pin)`
+- L96 · `public int netOfWire(int wireIndex)`
+- L98 · `public List<PinRef> pinsOf(int net)`
+- L100 · `public List<Point> junctions()`
+- L102 · `public Set<PinRef> unconnectedPins()`
+- L104 · `private static final class UnionFind`
+- L105 · `private final int[] parent`
+- L107 · `UnionFind(int n)`
+- L112 · `int find(int i)`
+- L120 · `void union(int a, int b)`
+
+`of` tạo mới. Constructor đánh số liên tiếp P chân theo thứ tự component, rồi W dây từ P. `PinRef` dùng ID và vị trí trong pins. `UnionFind` khởi tạo parent[i]=i, `find` nhảy lên ông và nén đường, `union` ghép gốc thứ nhất vào gốc thứ hai, không xếp hạng.
+
+1. Gom `pinsAt` theo Point, hợp nhất các chân đồng tọa độ.
+2. Với mỗi **đỉnh** p dây w, hợp nhất w với các chân tại p và mọi dây khác có `contains(p)`. Hai nội đoạn cắt nhau không được xét nếu không có đỉnh. Dây chồng nhau có đầu thuộc đoạn kia sẽ nối.
+3. `directions` cộng 1 cho đầu, 2 cho đỉnh trong, thêm 2 mỗi khi gặp dây khác đi xuyên p. Cộng số chân tại đó. Từ 3 trở lên vẽ chấm. Ba chân trùng không có dây cũng có chấm. Đây là phép đếm lượt, có thể đếm lặp khi nhiều dây cùng chạm một dây xuyên qua. Thứ tự chấm theo HashMap.
+4. Duyệt lại các phần tử theo chỉ số, cấp net liên tục từ 0 cho mỗi root mới. Lập pinNet, netPins và wireNet. `unconnectedPins` gồm chân có tổng số chân trên net ≤1 dù có dây. `netCount` tính cả dây riêng. `netOf` báo IllegalArgumentException cho chân lạ. `netOfWire` và `pinsOf` dùng chỉ số trực tiếp. `pinsOf/junctions/unconnectedPins` trả bản sao không sửa được.
+
+Với V đỉnh, kiểm tra mỗi đỉnh với tất cả các đoạn có thể tốn $O(V^2)$ ngoài chi phí union-find. Khi kéo chậm, kiểm tra cả số lần App dựng lại Connectivity.
+
+### `core/src/main/java/circuitsim/core/netlist/Problem.java`
+
+- L5 · `public record Problem(Severity severity, String message, String hint, List<String> componentIds)`
+- L6 · `public enum Severity`
+- L8 · `public Problem`
+- L12 · `public static Problem error(String message, String hint, List<String> ids)`
+- L16 · `public static Problem warning(String message, String hint, List<String> ids)`
+- L20 · `public boolean isError()`
+
+`error/warning` gắn Severity, message, hint và danh sách ID sao bằng copyOf. `isError` so ERROR. Danh sách rỗng là chẩn đoán toàn mạch. Không có tọa độ hoặc ID dây trong Problem.
+
+### `core/src/main/java/circuitsim/core/netlist/CircuitCompiler.java`
+
+- L26 · `public final class CircuitCompiler`
+- L27 · `public record Result(List<Problem> problems, CompiledCircuit compiled)`
+- L28 · `public Result`
+- L32 · `public boolean ok()`
+- L35 · `private CircuitCompiler()`
+- L37 · `static String validateCrossProperties(PartDef def, Component c)`
+- L45 · `public static List<Problem> check(Circuit circuit)`
+- L49 · `public static Result compile(Circuit circuit)`
+- L58 · `static class PropertyReader implements BuildContext`
+- L59 · `private final PartDef def`
+- L60 · `private final Component component`
+- L62 · `PropertyReader(PartDef def, Component component)`
+- L67 · `public String name()`
+- L69 · `public String text(String key)`
+- L79 · `public double number(String key)`
+- L81 · `public boolean flag(String key)`
+- L83 · `public int node(int pin)`
+- L85 · `public int net(int pin)`
+- L87 · `public void add(AnalogElement e)`
+- L89 · `public void add(DigitalElement e)`
+- L92 · `private static final class Run`
+- L93 · `private final Circuit circuit`
+- L94 · `private final List<Component> parts = new ArrayList<>()`
+- L95 · `private Connectivity con`
+- L96 · `private int[] analogNode`
+- L97 · `private int[] digitalNet`
+- L98 · `private int analogCount`
+- L99 · `private int digitalCount`
+- L101 · `Run(Circuit circuit)`
+- L103 · `List<Problem> analyse()`
+- L283 · `private static int find(int[] set, int i)`
+- L288 · `private static String nodeName(int node)`
+- L290 · `CompiledCircuit build(List<Problem> problems)`
+- L298 · `public int node(int pin)`
+- L300 · `public int net(int pin)`
+- L302 · `public void add(AnalogElement e)`
+- L304 · `public void add(DigitalElement e)`
+
+`check` chỉ gọi `new Run(circuit).analyse()`. `compile` tạo Run khác, dừng với compiled null nếu có ERROR, còn lại sao danh sách để build có thể bổ sung lỗi. `Result` sao problems và `ok` chỉ thử compiled khác null. Không giải điểm làm việc trong hai API.
+
+**Pha đọc.** `PropertyReader` giữ def/component. `text` lấy giá trị cụ thể, nếu thiếu thì tra mặc định hoặc báo No property, sau đó strip. `number` dùng Values.parse, `flag` dùng Boolean.parseBoolean. `name` là id. node, net và cả hai add ném UnsupportedOperationException cho đến khi build override. `validateCrossProperties` chỉ kiểm tra opamp có vPos > vNeg.
+
+**Pha analyse.** Theo đúng thứ tự dừng của Run:
+
