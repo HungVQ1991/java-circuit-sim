@@ -60,7 +60,7 @@
                 </Button>
                 <Button onAction="#onFit" text="Fit" />
                 <Region HBox.hgrow="ALWAYS" />
-                <Label fx:id="stateLabel" styleClass="state-label" text="Stopped" />
+                <Label fx:id="stateLabel" styleClass="state-label" text="■ Stopped" />
                 <Label fx:id="timeLabel" styleClass="time-label" text="t = 0 s" />
             </items>
         </ToolBar>
@@ -68,7 +68,7 @@
     <center>
         <SplitPane dividerPositions="0.16, 0.8">
             <items>
-                <fx:include fx:id="palette" source="palette.fxml" />
+                <fx:include fx:id="palette" source="palette.fxml" SplitPane.resizableWithParent="false" />
                 <SplitPane dividerPositions="0.68" orientation="VERTICAL">
                     <items>
                         <StackPane fx:id="canvasHost" />
