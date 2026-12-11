@@ -163,3 +163,68 @@ Ngân sách chỉ kiểm giữa các bước. Không bao gồm snapshot, vẽ, l
 - L16 · `public void start(Stage stage) throws IOException`
 - L31 · `public void stop()`
 
+`start` nạp `main.fxml` qua `FXMLLoader` (`Objects.requireNonNull(getClass().getResource("main.fxml"))`), lấy `MainController` từ `loader.getController()`, tạo `Scene` 1280×800 rồi gọi `controller.attachScene(stage, scene)`. Đặt tiêu đề `CircuitSim`, gắn `setOnCloseRequest` gọi `controller.shutdown()`, sau đó `stage.show()`. `stop()` ủy quyền cho `controller.shutdown()` nếu `controller` khác `null`. Toàn bộ logic UI và điều phối mô phỏng nằm trong `MainController`.
+
+### `app/src/main/java/circuitsim/app/MainController.java`
+
+- L38 · `public final class MainController`
+- L39 · `private final Document doc = new Document()`
+- L40 · `private SimulationController sim`
+- L41 · `private SchematicCanvas canvas`
+- L42 · `private Snapshot shownSnapshot`
+- L43 · `private boolean spaceDown`
+- L44 · `private AnimationTimer uiTimer`
+- L46–L59 · Các trường `@FXML`: `runButton`, `wireButton`, `voltagesButton`, `stateLabel`, `timeLabel`, `status`, `canvasHost`, `bottomTabs`, `problemsTab`, `problems`, `palette` (`VBox`), `paletteController` (`PalettePane`), `propsScroll` (`ScrollPane`), `propertiesController` (`PropertiesPane`)
+- L62 · `@FXML private void initialize()`
+- L93 · `void attachScene(Stage stage, Scene scene)`
+- L131 · `@FXML private void onToggleRun()`
+- L136 · `@FXML private void onReset()`
+- L143 · `@FXML private void onNewCircuit()`
+- L152 · `@FXML private void onWireTool()`
+- L158 · `@FXML private void onRotate()`
+- L163 · `@FXML private void onDelete()`
+- L168 · `@FXML private void onCheck()`
+- L173 · `@FXML private void onToggleVoltages()`
+- L178 · `@FXML private void onZoomOut()`
+- L183 · `@FXML private void onZoomIn()`
+- L188 · `@FXML private void onFit()`
+- L192 · `private void toggleRun()`
+- L201 · `private void simulationStateChanged(SimulationController.State state, String message, List<Problem> list)`
+- L224 · `private void startTimers()`
+- L241 · `private void documentChanged(Document.Change change, String componentId)`
+- L264 · `private void showProblems(List<Problem> list)`
+- L276 · `void shutdown()`
+- L284 · `private static final class ProblemCell extends ListCell<Problem>`
+
+**Khởi tạo và gắn Scene.** Bố cục cửa sổ (toolbar, `SplitPane` dọc 0.68, `SplitPane` ngang 0.16 / 0.8, `TabPane` chứa tab `Problems` không cho đóng, `ListView` có placeholder, `ScrollPane` `fitToWidth` bọc `properties.fxml`, thanh trạng thái dưới cùng) được khai báo trong `main.fxml`.
+
+- `initialize` đặt `SplitPane.setResizableWithParent` cho `palette` và `propsScroll` là `false`, tạo `SimulationController` nối `simulationStateChanged`, tạo `SchematicCanvas(doc, sim)` rồi đặt vào `canvasHost`. Gọi `propertiesController.init(doc, sim)` và `paletteController.setOnPick(canvas::beginPlace)`. Gắn `ProblemCell` factory và lambda `selectProblem`: chọn item hoặc click đều lọc ID qua `circuit.find`, gọi `doc.select` chỉ với phần tử tồn tại và xóa chọn dây; click trả focus cho canvas. Kết nối status sink, listener đồng bộ `wireButton` với `Tool.WIRE`, và đăng ký `documentChanged`. Không gọi `check` lúc mới khởi tạo.
+- Các handler `@FXML` trên toolbar nối `Run/Pause`, `Reset`, `New`, `Wire`, `Rotate`, `Delete`, `Check`, `Voltages`, `−`, `+`, `Fit`. `Check` chỉ gọi `CircuitCompiler.check` trên mạch hiện tại. `Voltages` ban đầu bật (`selected="true"` trong FXML). Zoom quanh tâm với hệ số `1.25` hay nghịch đảo. `Wire` bật vào `beginWireTool`, tắt về `selectTool`. `Run` có `minWidth="80.0"`.
+- `attachScene` gắn filter `KEY_PRESSED`/`KEY_RELEASED` cho `Space` và listener mất focus trên `Stage`, gọi `startTimers()`, sau đó `Platform.runLater` để `canvas.fit()` và `canvas.requestFocus()`.
+
+**Space là phím dùng chung.** Filter KEY_PRESSED tại Scene bỏ qua khi có shortcut, Control, Alt, Meta hoặc focus ở TextInputControl, ButtonBase, ComboBoxBase, ListView, TreeView. Shift không bị loại riêng. Lần nhấn đầu đặt spaceDown và setSpaceHeld(true), lặp phím chỉ consume. KEY_RELEASED khi spaceDown gọi setSpaceHeld(false), nếu trả false thì toggleRun. Mất focus Stage khi đang giữ thì xóa cờ và nhả pan, không toggle. Không có ngưỡng thời gian giữ phím.
+
+**Phối hợp dữ liệu**
+
+1. `toggleRun` pause nếu đang chạy, nếu không thì xóa shownSnapshot khi không active rồi run với doc.revision hiện tại. `onReset` reset controller, xóa shownSnapshot và check lại mạch. `onNewCircuit` reset, bỏ shownSnapshot, selectTool, load mạch rỗng và fit. Không có hộp thoại lưu trong đường gọi này.
+2. `documentChanged` với STRUCTURE hoặc PROPERTY khi state khác STOPPED đều reset sim và xóa shownSnapshot. STRUCTURE check rồi `propertiesController.rebuild()`. PROPERTY `propertiesController.refreshValues()` rồi check. SELECTION chỉ rebuild. Cuối cùng redraw trong cả ba nhánh. componentId không được dùng để thu hẹp cập nhật. Đây là lý do thay thuộc tính vẫn hủy phiên dù revision không tăng.
+3. `simulationStateChanged` cập nhật stateLabel, runButton và status. FAILED hoặc danh sách có ERROR gọi showProblems và chọn tab. RUNNING/PAUSED cũng showProblems. STOPPED không lỗi không tự xóa ListView tại đây. STOPPED đưa thời gian về 0, FAILED giữ text thời gian cuối. Cả hai redraw và `propertiesController.refreshReadings()`.
+4. `startTimers` tạo một AnimationTimer. Mỗi handle gọi tick rồi so `s != shownSnapshot` theo tham chiếu. Nếu khác, lưu s, redraw, `propertiesController.refreshReadings()` và cập nhật nhãn thời gian qua Values.format khi s khác null. Khi PAUSED mà toggle, snapshot mới vẫn hiển thị ở pulse sau.
+5. `showProblems` bỏ selection của ListView, setAll, cập nhật số lượng trong tên tab, hợp nhất ID của **cả warning và error** để setHighlighted. Chỉ khi có ERROR mới đặt tab đậm bằng style inline. `ProblemCell.updateItem` gọi super, xóa text/graphic ở ô rỗng. Ô có dữ liệu tạo nhãn loại rộng tối thiểu 80, message và hint wrap trong VBox, HBox spacing 8 padding 2, dùng graphic thay text.
+6. `stop` của `CircuitSimApp` gọi `controller.shutdown()` giống close request. Dừng timer rồi đặt null, sim khác null thì shutdown. Gọi lặp vẫn có thể phát thêm STOPPED vì sim không được đặt null.
+
+### `app/src/main/java/circuitsim/app/PalettePane.java`
+
+- L20 · `public final class PalettePane`
+- L21 · `private record Folder(String category, int count)`
+- L23 · `private final TreeItem<Object> root = new TreeItem<>()`
+- L25 · `@FXML private TreeView<Object> tree`
+- L26 · `private Consumer<String> onPick = id -> {}`
+- L29 · `@FXML private void initialize()`
+- L51 · `void setOnPick(Consumer<String> onPick)`
+- L55 · `private static boolean isInside(Node node, Node container)`
+- L60 · `private final class PartCell extends TreeCell<Object>`
+- L61 · `PartCell()`
+- L73 · `protected void updateItem(Object item, boolean empty)`
+
+Không còn kế thừa `VBox`: bố cục (`VBox` spacing 6, padding 8, prefWidth 210, nhãn `Parts` và `TreeView`) nằm trong `palette.fxml`. `initialize` gắn `root` cho `tree`, ẩn root, gán `PartCell` factory và duyệt `Parts.all()` nhóm bằng `LinkedHashMap` theo category, giữ thứ tự xuất hiện, tạo `Folder(category, count)` và các lá `PartDef`. Tất cả folder mở lúc đầu. Enter trên lá gọi `onPick.accept(id)`, trên folder đảo `expanded`, rồi consume. Nếu thiếu item hoặc phím khác thì bỏ qua. `setOnPick` gán callback từ `MainController` (truyền `null` sẽ quay về no-op an toàn để mở độc lập trong Scene Builder).
