@@ -38,3 +38,278 @@ Hàng node diễn tả KCL. Dòng dương quy ước rời chân thứ nhất sa
 | Bộ nhớ | Thời điểm ghi | Rủi ro nếu dùng sai |
 |---|---|---|
 | `mna.a`, `mna.b` | Xóa và đóng góp lại mỗi vòng | LU sửa a tại chỗ. Muốn xem ma trận gốc phải dừng trước solve. |
+| `st.x` | Nghiệm đoán trước stamp, thay bằng rhs sau solve | Có thể là nghiệm thử thất bại. |
+| `st.prev` | Clone x trong accept | Được dùng để đọc điện áp công khai và khởi tạo lần thử tiếp. |
+| `vHist/iHist/solvedClosed` | reset và accept | Là lịch sử vật lý. Không cập nhật trong từng lần tuyến tính hóa. |
+| `vdLast/crossings/snaps` | Trong quá trình Newton | Là lịch sử thuật toán cục bộ, khởi tạo lại ở iteration 0. |
+
+Không có đồng bộ. Đặc biệt `AnalogSolver.current` tạm đổi st.x ngay trong thao tác đọc. Không giải và đo từ hai luồng. Danh sách sao nông, element giữ branch gán bởi solver và lịch sử riêng. Dùng cùng instance trong hai solver có thể đổi branch của solver trước.
+
+## 3. Phân tích từng tệp và phương thức
+
+### `engine/src/main/java/circuitsim/engine/analog/AnalogElement.java`
+
+- L3 · `public abstract class AnalogElement`
+- L4 · `private final String name`
+- L5 · `protected final int[] n`
+- L6 · `protected int branch = -1`
+- L8 · `protected AnalogElement(String name, int... nodes)`
+- L13 · `public String name()`
+- L15 · `public int[] nodes()`
+- L17 · `public int branchCount()`
+- L19 · `final void assignBranch(int first)`
+- L21 · `public abstract void stamp(Mna m, AnalogState s)`
+- L23 · `public boolean isNonlinear()`
+- L25 · `public void accept(AnalogState s)`
+- L27 · `public void reset()`
+- L29 · `public abstract double current(AnalogState s)`
+
+Constructor lưu name, clone nodes vào n. `nodes` clone khi trả, `name` đọc tên. Không kiểm tra miền node. `branch` khởi tạo −1, `branchCount` mặc định 0, `assignBranch` ghi chỉ số nhánh đầu tiên do solver cấp. Không tự cộng N trước khi truyền cho branchRow. `isNonlinear` mặc định false. `stamp` đóng góp ma trận tại nghiệm đoán, `accept` mặc định rỗng, `reset` mặc định rỗng, `current` bắt buộc định nghĩa chiều dòng. Cờ phi tuyến và số nhánh được đọc khi dựng solver nên phải ổn định trong suốt phiên.
+
+### `engine/src/main/java/circuitsim/engine/analog/AnalogState.java`
+
+- L3 · `public final class AnalogState`
+- L4 · `final int nodes`
+- L5 · `double time`
+- L6 · `double dt`
+- L7 · `boolean dc = true`
+- L8 · `double sourceScale = 1`
+- L9 · `boolean limited`
+- L10 · `int iteration`
+- L11 · `double[] x`
+- L12 · `double[] prev`
+- L14 · `AnalogState(int nodes, int size)`
+- L20 · `public double time()`
+- L22 · `public double dt()`
+- L24 · `public boolean isDc()`
+- L26 · `public double sourceScale()`
+- L28 · `public int iteration()`
+- L30 · `public double v(int node)`
+- L32 · `public double branch(int b)`
+- L34 · `public void markLimited()`
+
+Constructor cấp hai mảng riêng dài size, giữ nodes final. time, dt, dc, sourceScale, limited, iteration, x và prev là trường package có thể ghi. Ban đầu dc=true và sourceScale=1. `time/dt/isDc/sourceScale/iteration` trả trực tiếp trạng thái của lần thử. `v(0)` trả 0, `v(k)` đọc x[k−1], `branch(b)` đọc x[N+b]. `markLimited` bật cờ chung. Một element giới hạn điện áp là đủ để cả vòng chưa được chấp nhận.
+
+### `engine/src/main/java/circuitsim/engine/analog/Mna.java`
+
+- L5 · `public final class Mna`
+- L6 · `final int nodes`
+- L7 · `final int size`
+- L8 · `final double[][] a`
+- L9 · `final double[] b`
+- L11 · `Mna(int nodes, int branches)`
+- L18 · `void clear()`
+- L23 · `public int nodeRow(int node)`
+- L25 · `public int branchRow(int branch)`
+- L27 · `public void add(int row, int col, double v)`
+- L31 · `public void addRhs(int row, double v)`
+- L35 · `public void conductance(int n1, int n2, double g)`
+- L43 · `public void current(int n1, int n2, double i)`
+- L48 · `public void branchIncidence(int n1, int n2, int branch)`
+- L54 · `public void voltageSource(int n1, int n2, int branch, double v)`
+
+Constructor cấp ma trận đặc size² và vector size, `clear` fill 0. `nodeRow` trả node−1, `branchRow` trả nodes+branch. `add` cộng dồn khi cả hàng và cột không âm. `addRhs` bỏ qua hàng âm. Nhờ đó cùng một stamp dùng được khi một chân nối đất. Không có kiểm tra biên trên. Node âm sai quy ước cũng có thể bị bỏ qua ở bước stamp.
+
+Đặt $u=e_a-e_b$ trong không gian node với $e_0=0$. Với branch k, gọi $r=N+k$.
+
+| Lời gọi | Thay đổi |
+|---|---|
+| `conductance(a,b,g)` | $G\gets G+guu^\top$. Hai đường chéo +g, hai phần tử ngoài đường chéo −g. |
+| `current(a,b,i)` | $j\gets j-iu$. Dòng rời a đóng −i vào RHS a, +i vào b. |
+| `branchIncidence(a,b,k)` | Thêm u vào cột r của các hàng KCL. Chưa có phương trình hàng r. |
+| `voltageSource(a,b,k,v)` | Gọi branchIncidence, thêm $u^\top$ vào hàng r và cộng v vào b[r], ép $V_a-V_b=v$. |
+
+**Ví dụ kiểm dấu bằng voltageDivider.** Gọi $g_1=1/4700$, $g_2=1/10000$, $\epsilon=10^{-12}$. V1 đặt 10 V giữa node 1 và 0, R1 nối 1–2, R2 nối 2–0.
+
+$$
+\begin{bmatrix}
+g_1+\epsilon&-g_1&1\\
+-g_1&g_1+g_2+\epsilon&0\\
+1&0&0
+\end{bmatrix}
+\begin{bmatrix}V_1\\V_2\\I_{V1}\end{bmatrix}
+=\begin{bmatrix}0\\0\\10\end{bmatrix}.
+$$
+
+$V_2=10g_1/(g_1+g_2+\epsilon)\approx6.80272$ V. $I_{V1}=-g_1(10-V_2)-10\epsilon\approx-0.68027$ mA. GMIN làm tổng dòng qua các linh kiện hiển thị lệch KCL một lượng rất nhỏ.
+
+### `engine/src/main/java/circuitsim/engine/analog/Resistor.java`
+
+- L3 · `public final class Resistor extends AnalogElement`
+- L4 · `private double resistance`
+- L6 · `public Resistor(String name, int a, int b, double resistance)`
+- L11 · `public final void setResistance(double resistance)`
+- L19 · `public void stamp(Mna m, AnalogState s)`
+- L24 · `public double current(AnalogState s)`
+
+Constructor dùng `setResistance`, chỉ nhận R hữu hạn dương. `stamp` gọi conductance với $1/R$, `current` trả $(V_a-V_b)/R$. Đổi resistance ảnh hưởng ngay công thức current trên điện áp cũ trước khi giải lại. Không có bản sao solvedResistance.
+
+### `engine/src/main/java/circuitsim/engine/analog/Switch.java`
+
+- L3 · `public final class Switch extends AnalogElement`
+- L4 · `static final double R_ON = 1e-3`
+- L5 · `static final double R_OFF = 1e9`
+- L6 · `private boolean initiallyClosed`
+- L7 · `private boolean closed`
+- L8 · `private boolean solvedClosed`
+- L10 · `public Switch(String name, int a, int b, boolean closed)`
+- L17 · `public boolean isClosed()`
+- L19 · `public void setClosed(boolean closed)`
+- L21 · `public void setInitiallyClosed(boolean closed)`
+- L27 · `public void reset()`
+- L33 · `public void stamp(Mna m, AnalogState s)`
+- L38 · `public void accept(AnalogState s)`
+- L41 · `public double current(AnalogState s)`
+
+Khởi tạo initiallyClosed, closed và solvedClosed cùng giá trị. `isClosed` đọc closed. `setClosed` chỉ đổi trạng thái yêu cầu. `setInitiallyClosed` đổi cả trạng thái yêu cầu và trạng thái dùng khi reset, giữ solvedClosed. `reset` lấy lại initiallyClosed và đồng bộ solvedClosed. `stamp` chọn theo closed, `accept` chép closed sang solvedClosed và `current` dùng solvedClosed với hiệu điện áp hiện hành.
+
+`R_ON = 1e-3` Ω và `R_OFF = 1e9` Ω tương ứng $10^3$ và $10^{-9}$ S. Tỉ số $10^{12}$ giải thích yêu cầu chọn pivot có chuẩn hóa. Mở vẫn rò khoảng 5 nA ở 5 V. Tránh dùng closed mới với điện áp 5 V cũ vì có thể hiển thị sai 5000 A.
+
+### `engine/src/main/java/circuitsim/engine/analog/Waveform.java`
+
+- L3 · `public sealed interface Waveform`
+- L4 · `double value(double t)`
+- L6 · `record Dc(double level) implements Waveform`
+- L7 · `public Dc`
+- L11 · `public double value(double t)`
+- L14 · `record Sine(double amplitude, double frequency, double offset) implements Waveform`
+- L15 · `public Sine`
+- L22 · `public double value(double t)`
+
+Sealed interface chỉ có hai record. `Dc` yêu cầu level hữu hạn, `value(t)` luôn trả level. `Sine` yêu cầu amplitude, frequency, offset hữu hạn và frequency ≥0. Engine cho biên độ âm và tần số 0, registry Core yêu cầu cả hai dương. Giá trị là $v(t)=V_{\rm offset}+A\sin(2\pi f t)$. A là biên độ đỉnh. Không có tham số pha riêng.
+
+### `engine/src/main/java/circuitsim/engine/analog/VoltageSource.java`
+
+- L3 · `public final class VoltageSource extends AnalogElement`
+- L4 · `private Waveform waveform`
+- L6 · `public VoltageSource(String name, int plus, int minus, Waveform waveform)`
+- L11 · `public void setWaveform(Waveform waveform)`
+- L14 · `public int branchCount()`
+- L17 · `public void stamp(Mna m, AnalogState s)`
+- L23 · `public double current(AnalogState s)`
+
+Một branch từ plus sang minus. Constructor và `setWaveform` gán trực tiếp tham chiếu, null sẽ lỗi khi stamp. `stamp` lấy waveform.value tại s.time() rồi nhân sourceScale trước voltageSource. DC tại t=0 lấy offset của Sine. Nếu gọi solveDc khi time khác 0 vẫn dùng thời điểm đó. `current` lấy s.branch(branch). Ammeter của Core chính là nguồn 0 V nên vẫn tốn một branch.
+
+### `engine/src/main/java/circuitsim/engine/analog/Capacitor.java`
+
+- L3 · `public final class Capacitor extends AnalogElement`
+- L4 · `private double capacitance`
+- L5 · `private final double initialVoltage`
+- L6 · `private double vHist`
+- L7 · `private double iHist`
+- L8 · `private double geq`
+- L9 · `private double ieq`
+- L11 · `public Capacitor(String name, int a, int b, double capacitance, double initialVoltage)`
+- L19 · `public final void setCapacitance(double c)`
+- L25 · `public void reset()`
+- L33 · `public void stamp(Mna m, AnalogState s)`
+- L46 · `public void accept(AnalogState s)`
+- L53 · `public double current(AnalogState s)`
+
+`setCapacitance` yêu cầu C hữu hạn dương. Constructor kiểm initialVoltage hữu hạn rồi reset. `reset` đặt vHist bằng initialVoltage, iHist, geq, ieq bằng 0. `stamp` DC đặt geq=ieq=0 rồi trở về, tương đương hở. Trong quá độ đặt $h=dt$, $v=V_a-V_b$. Từ $i=C\,dv/dt$ với Backward Euler:
+
+$$
+i_k=\frac C h(v_k-v_{k-1})=g_{\rm eq}v_k-i_{\rm eq},\qquad
+g_{\rm eq}=C/h,\quad i_{\rm eq}=g_{\rm eq}v_{\rm Hist}.
+$$
+
+Đóng conductance dương và nguồn dòng **−ieq** từ a sang b. Tại a, RHS nhận +ieq. `accept` tính iHist bằng 0 khi DC hoặc geq·v−ieq trước khi thay vHist bằng v. `current` trả iHist. Không cập nhật lịch sử ở giữa các lượt Newton.
+
+Ví dụ 1 µF, 10 µs, ban đầu 5 V, tải 1 kΩ. $g=0.1$ S, $i_{\rm eq}=0.5$ A, $v_1=0.5/(0.101+\epsilon)\approx4.950495$ V. Dòng tụ khoảng −4.9505 mA. Nếu solveDc trước, R kéo node về 0 và accept ghi đè điện áp ban đầu. Ngay sau reset, vHist=5 vẫn không khiến voltage(node) trả 5 vì prev vừa được xóa.
+
+### `engine/src/main/java/circuitsim/engine/analog/Inductor.java`
+
+- L3 · `public final class Inductor extends AnalogElement`
+- L4 · `private double inductance`
+- L5 · `private final double initialCurrent`
+- L6 · `private double iHist`
+- L8 · `public Inductor(String name, int a, int b, double inductance, double initialCurrent)`
+- L16 · `public final void setInductance(double l)`
+- L22 · `public int branchCount()`
+- L25 · `public void reset()`
+- L30 · `public void stamp(Mna m, AnalogState s)`
+- L42 · `public void accept(AnalogState s)`
+- L47 · `public double current(AnalogState s)`
+
+`setInductance` yêu cầu L hữu hạn dương, initialCurrent hữu hạn do constructor kiểm. `reset` khôi phục iHist. `branchCount` trả 1. `stamp` gọi branchIncidence rồi thêm +1,−1 vào hàng branch tại cột hai node. DC dừng ở đó, $V_a=V_b$ và dòng do KCL quyết định. Quá độ dùng $v=L\,di/dt$:
+
+$$
+V_a-V_b-\frac L h I_k=-\frac L h i_{\rm Hist}.
+$$
+
+Vì vậy hệ số đường chéo branch và RHS đều mang dấu âm cho lịch sử dương. `accept` đọc s.branch vào iHist, `current` trả iHist kể cả trước lần giải đầu tiên. solveDc cũng ghi đè initialCurrent. Đổi L hoặc C bằng setter không tự đổi lịch sử.
+
+### `engine/src/main/java/circuitsim/engine/analog/Diode.java`
+
+- L3 · `public final class Diode extends AnalogElement`
+- L4 · `private static final double THERMAL_VOLTAGE = 0.025852`
+- L5 · `private static final double MAX_EXP_ARG = 40.0`
+- L6 · `private final double saturationCurrent`
+- L7 · `private final double nVt`
+- L8 · `private final double vCrit`
+- L9 · `private double vdLast`
+- L11 · `public Diode(String name, int anode, int cathode, double saturationCurrent, double emission)`
+- L25 · `public boolean isNonlinear()`
+- L28 · `public void reset()`
+- L31 · `public void stamp(Mna m, AnalogState s)`
+- L43 · `private double limit(double vNew, double vOld, AnalogState s)`
+- L59 · `public double current(AnalogState s)`
+- L63 · `private double diodeCurrent(double vd)`
+
+Hai tham số saturationCurrent và emission phải hữu hạn dương. Đặt $I_s$ là dòng bão hòa, $u=nV_T$ với `THERMAL_VOLTAGE = 0.025852` V, $v=V_A-V_K$, $z=v/u$, $M=40$ theo `MAX_EXP_ARG = 40.0` và $\epsilon=\mathrm{GMIN}$. Constructor lưu nVt và $v_{\rm Crit}=u\ln(u/(\sqrt2 I_s))$. `isNonlinear` true, `reset` đặt vdLast=0.
+
+`diodeCurrent` và đạo hàm dùng trong stamp:
+
+$$
+I(v)=I_s\begin{cases}
+e^z-1 & z\le M\\
+e^M(1+z-M)-1 & z>M
+\end{cases}+\epsilon v,\qquad
+g(v)=I_s e^{\min(z,M)}/u+\epsilon.
+$$
+
+Đoạn trên 40 là tiếp tuyến liên tục cả giá trị và độ dốc, không chặn dòng ở một hằng số. GMIN của diode nằm **giữa hai cực**, độc lập GMIN từng node xuống đất. `current` tính theo điện áp thực trong s, không dùng vdLast.
+
+`stamp` lấy vNew từ x. Ở iteration 0 đặt vdLast=vNew trước khi gọi `limit` nên lần đầu không hạn chế bước nhảy. Gọi $w=v_{\rm Old}$ và $a=1+(v_{\rm New}-w)/u$. Chỉ khi $v_{\rm New}>\max(v_{\rm Crit},u)$ và $|v_{\rm New}-w|>2u$ mới markLimited và chọn
+
+$$
+v_*=\begin{cases}
+w+u\ln a & w>0,\ a>0\\
+v_{\rm Crit} & w>0,\ a\le0\\
+u\ln(v_{\rm New}/u)& w\le0.
+\end{cases}
+$$
+
+Ngoài điều kiện đó $v_*=v_{\rm New}$. Ghi vdLast bằng $v_*$. Tuyến tính hóa $I(v)\approx g(v_*)v+[I(v_*)-g(v_*)v_*]$. Phần trong ngoặc là đối số current có dấu, còn độ dốc vào conductance. Với $I_s=10^{-14}$ A, n=1 và bước thử 0→5 V ở vòng sau, điểm stamp giảm còn khoảng 0.136 V. Chỉ giới hạn điểm tuyến tính hóa, không ghi trực tiếp 0.136 vào vector nghiệm.
+
+### `engine/src/main/java/circuitsim/engine/analog/OpAmp.java`
+
+- L3 · `public final class OpAmp extends AnalogElement`
+- L4 · `private final double gain`
+- L5 · `private final double mid`
+- L6 · `private final double half`
+- L7 · `private final double center`
+- L8 · `private final double band`
+- L9 · `private double vdLast`
+- L10 · `private int crossings`
+- L11 · `private int snaps`
+- L13 · `public OpAmp(String name, int plus, int minus, int out, double gain, double vMax, double vMin)`
+- L27 · `public int branchCount()`
+- L30 · `public boolean isNonlinear()`
+- L33 · `public void reset()`
+- L39 · `private double output(double vd)`
+- L43 · `private double slope(double vd)`
+- L49 · `public void stamp(Mna m, AnalogState s)`
+- L79 · `public double current(AnalogState s)`
+
+Ba node lần lượt plus, minus, out. Gain A hữu hạn dương, hai rail hữu hạn và vMax>vMin. Constructor tính $m=(V_{\max}+V_{\min})/2$, $h=(V_{\max}-V_{\min})/2$, center $c=m/A$, band $b=h/A$. Một branch từ out tới 0, phi tuyến. Với $v=V_+-V_-$:
+
+$$
+F(v)=m+h\tanh((Av-m)/h),\qquad
+F'(v)=A[1-\tanh^2((Av-m)/h)].
+$$
+
+`output` và `slope` trả hai biểu thức trên. Với rail không đối xứng, tâm chuyển tiếp ở c, không mặc định $F(0)=0$. `stamp` thêm branchIncidence(out,0,branch), không lấy dòng từ input. Hàng branch là $V_o-gV_++gV_-=F(v_*)-gv_*$ với $g=F'(v_*)$. `current` đọc dòng nhánh hướng từ output về đất.
+
+`reset` xóa vdLast, crossings, snaps. Iteration 0 đặt vdLast bằng điện áp thử và xóa hai bộ đếm. Ở mỗi lượt, chỉ khi $(v_{\rm Last}-c)(v-c)<0$ và $|v-v_{\rm Last}|>4b$ mới tăng crossings. Từ lần thứ hai nếu snaps<3, kéo điểm stamp về c, tăng snaps, markLimited. Nếu nhánh đó không chạy và crossings>6, thay đổi từ vdLast theo dấu của hiệu với độ lớn $\max(4b,0.25|v_{\rm Last}-c|)$ rồi markLimited. Lưu điểm đã sửa làm vdLast. Mục tiêu là thoát tình trạng hai tiếp tuyến bão hòa luân phiên, đồng thời cho phép lần chuyển rail đầu của phản hồi dương.
+
