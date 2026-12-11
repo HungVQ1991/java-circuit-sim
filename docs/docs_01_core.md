@@ -318,3 +318,53 @@ Với V đỉnh, kiểm tra mỗi đỉnh với tất cả các đoạn có th�
 - L8 · `public Problem`
 - L12 · `public static Problem error(String message, String hint, List<String> ids)`
 - L16 · `public static Problem warning(String message, String hint, List<String> ids)`
+- L20 · `public boolean isError()`
+
+`error/warning` gắn Severity, message, hint và danh sách ID sao bằng copyOf. `isError` so ERROR. Danh sách rỗng là chẩn đoán toàn mạch. Không có tọa độ hoặc ID dây trong Problem.
+
+### `core/src/main/java/circuitsim/core/netlist/CircuitCompiler.java`
+
+- L26 · `public final class CircuitCompiler`
+- L27 · `public record Result(List<Problem> problems, CompiledCircuit compiled)`
+- L28 · `public Result`
+- L32 · `public boolean ok()`
+- L35 · `private CircuitCompiler()`
+- L37 · `static String validateCrossProperties(PartDef def, Component c)`
+- L45 · `public static List<Problem> check(Circuit circuit)`
+- L49 · `public static Result compile(Circuit circuit)`
+- L58 · `static class PropertyReader implements BuildContext`
+- L59 · `private final PartDef def`
+- L60 · `private final Component component`
+- L62 · `PropertyReader(PartDef def, Component component)`
+- L67 · `public String name()`
+- L69 · `public String text(String key)`
+- L79 · `public double number(String key)`
+- L81 · `public boolean flag(String key)`
+- L83 · `public int node(int pin)`
+- L85 · `public int net(int pin)`
+- L87 · `public void add(AnalogElement e)`
+- L89 · `public void add(DigitalElement e)`
+- L92 · `private static final class Run`
+- L93 · `private final Circuit circuit`
+- L94 · `private final List<Component> parts = new ArrayList<>()`
+- L95 · `private Connectivity con`
+- L96 · `private int[] analogNode`
+- L97 · `private int[] digitalNet`
+- L98 · `private int analogCount`
+- L99 · `private int digitalCount`
+- L101 · `Run(Circuit circuit)`
+- L103 · `List<Problem> analyse()`
+- L283 · `private static int find(int[] set, int i)`
+- L288 · `private static String nodeName(int node)`
+- L290 · `CompiledCircuit build(List<Problem> problems)`
+- L298 · `public int node(int pin)`
+- L300 · `public int net(int pin)`
+- L302 · `public void add(AnalogElement e)`
+- L304 · `public void add(DigitalElement e)`
+
+`check` chỉ gọi `new Run(circuit).analyse()`. `compile` tạo Run khác, dừng với compiled null nếu có ERROR, còn lại sao danh sách để build có thể bổ sung lỗi. `Result` sao problems và `ok` chỉ thử compiled khác null. Không giải điểm làm việc trong hai API.
+
+**Pha đọc.** `PropertyReader` giữ def/component. `text` lấy giá trị cụ thể, nếu thiếu thì tra mặc định hoặc báo No property, sau đó strip. `number` dùng Values.parse, `flag` dùng Boolean.parseBoolean. `name` là id. node, net và cả hai add ném UnsupportedOperationException cho đến khi build override. `validateCrossProperties` chỉ kiểm tra opamp có vPos > vNeg.
+
+**Pha analyse.** Theo đúng thứ tự dừng của Run:
+
