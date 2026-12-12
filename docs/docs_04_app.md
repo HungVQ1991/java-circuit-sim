@@ -228,3 +228,68 @@ Ngân sách chỉ kiểm giữa các bước. Không bao gồm snapshot, vẽ, l
 - L73 · `protected void updateItem(Object item, boolean empty)`
 
 Không còn kế thừa `VBox`: bố cục (`VBox` spacing 6, padding 8, prefWidth 210, nhãn `Parts` và `TreeView`) nằm trong `palette.fxml`. `initialize` gắn `root` cho `tree`, ẩn root, gán `PartCell` factory và duyệt `Parts.all()` nhóm bằng `LinkedHashMap` theo category, giữ thứ tự xuất hiện, tạo `Folder(category, count)` và các lá `PartDef`. Tất cả folder mở lúc đầu. Enter trên lá gọi `onPick.accept(id)`, trên folder đảo `expanded`, rồi consume. Nếu thiếu item hoặc phím khác thì bỏ qua. `setOnPick` gán callback từ `MainController` (truyền `null` sẽ quay về no-op an toàn để mở độc lập trong Scene Builder).
+
+`PartCell` chỉ nhận click trái trên ô có dữ liệu và isStillSincePress. Lá kích hoạt công cụ đặt. Folder chỉ đảo khi điểm pick không nằm trong disclosure node. `isInside` đi ngược parent và so identity để tránh đảo hai lần khi nhấn mũi tên. `updateItem` xóa graphic, tooltip, class palette-folder mỗi lần tái sử dụng rồi chọn text rỗng, tên nhóm kèm số lượng hoặc tên part kèm tooltip. Cách đặt được cài đặt là click chọn rồi click canvas.
+
+### `app/src/main/java/circuitsim/app/PropertiesPane.java`
+
+- L26 · `public final class PropertiesPane`
+- L28 · `@FXML private VBox container`
+- L29 · `private Document doc`
+- L30 · `private SimulationController sim`
+- L31 · `private final List<Runnable> readingUpdaters = new ArrayList<>()`
+- L32 · `private final List<Runnable> valueRefreshers = new ArrayList<>()`
+- L34 · `void init(Document doc, SimulationController sim)`
+- L40 · `void rebuild()`
+- L58 · `private static Label title(String text)`
+- L65 · `private static Label muted(String text)`
+- L72 · `private static Label error()`
+- L81 · `private static void showError(Label l, Node field, String message)`
+- L93 · `private void showComponent(Component c)`
+- L196 · `void refreshValues()`
+- L200 · `private String read(Function<Snapshot, String> f)`
+- L210 · `private void commit(Component c, String key, String value)`
+- L216 · `private String currentProp(Component c, PropertyDef p, String fallback)`
+- L222 · `void refreshReadings()`
+
+Không còn kế thừa `VBox`: gốc `VBox` (spacing 8, padding 8, prefWidth 250) và hai nhãn hướng dẫn mặc định nằm trong `properties.fxml` để xem trực quan ngay trong Scene Builder. `MainController` gọi `init(doc, sim)` để gắn dữ liệu rồi chạy `rebuild`. Mỗi `rebuild` xóa `container.getChildren()` và cả hai danh sách `Runnable`. Một part đơn mở `showComponent`. Chọn nhiều hoặc có dây chỉ hiện số lượng và gợi ý. Không chọn thì hiện hướng dẫn hậu tố. `title/muted` tạo `Label` wrap với class tương ứng. `error` tạo nhãn ban đầu ẩn và unmanaged. `showError` đồng bộ text, managed, visible, thêm class invalid một lần hoặc loại bỏ khi message null.
+
+**showComponent.** Tra PartDef, tiêu đề ID và name, tạo GridPane hgap 6 vgap 4. Mỗi thuộc tính có labelFor, editor, unit, hàng lỗi trải ba cột. Lấy chuỗi từ component hoặc defaultValue.
+
+| Kiểu | Ghi | Làm mới |
+|---|---|---|
+| BOOLEAN | CheckBox dùng Boolean.parseBoolean, onAction commit true/false | setSelected từ currentProp |
+| CHOICE | ComboBox chứa choices, onAction commit giá trị | setValue từ currentProp |
+| NUMBER, POSITIVE | TextField 8 cột, prompt mặc định. Enter hoặc mất focus chạy apply | Bỏ qua khi focus, nếu không thay text và xóa lỗi |
+
+apply strip chuỗi, nếu trùng currentProp chỉ xóa lỗi. Nếu khác gọi validate và showError, chỉ commit khi trả null. `commit` tra lại ID để sửa bản component mới nhất, bỏ qua khi đã xóa hoặc bằng giá trị hiện thời. `currentProp` lấy giá trị/mặc định của bản mới, nếu mất component dùng fallback lúc tạo form. `refreshValues` chạy valueRefreshers. Việc so chuỗi ngăn nhiều lần ghi lại khi control phát action trong refresh. Kiểm tra liên thuộc tính như vPos>vNeg thuộc compiler, nên hai ô riêng có thể hợp lệ mà Problems vẫn báo lỗi.
+
+Không có thuộc tính thì hiện lời nhắc. Hai loại switch có hướng dẫn click. Sau separator là GridPane số đo hgap 8 vgap 3. Mỗi pin chụp chỉ số riêng trong lambda, dùng cc.connectivity().netOf(id,pin) rồi đọc Logic.symbol hoặc điện áp qua Values.format kèm netName. Có hàng Current nếu không digital, không ground, không voltage-probe. `refreshReadings` gọi mọi readingUpdater ngay khi dựng xong và khi được yêu cầu. `read` trả — nếu latest null, sai revision hoặc callback ném RuntimeException. Nếu chỉ thấy —, kiểm cả exception bị nuốt trong read. Gợi ý chiều dòng vào chân đầu phù hợp linh kiện hai cực. Riêng OpAmp trả dòng nhánh output, chân đầu là đầu vào không đảo.
+
+### `app/src/main/java/circuitsim/app/SchematicCanvas.java`
+
+- L36 · `final class SchematicCanvas extends Pane`
+- L37 · `static final double GRID = 16`
+- L39 · `enum Tool`
+- L41 · `private static final Color BACKGROUND = Color.WHITE`
+- L42 · `private static final Color GRID_DOT = Color.web("#c8ccd4")`
+- L43 · `private static final Color INK = Color.web("#1d2330")`
+- L44 · `private static final Color SELECTED = Color.web("#1f6feb")`
+- L45 · `private static final Color PROBLEM = Color.web("#d64545")`
+- L46 · `private static final Color WIRE = Color.web("#3a4250")`
+- L48 · `private final Canvas canvas = new Canvas()`
+- L49 · `private final Document doc`
+- L50 · `private final SimulationController sim`
+- L51 · `private double zoom = 1.25`
+- L52 · `private double panX = 60`
+- L53 · `private double panY = 60`
+- L55 · `private Tool tool = Tool.SELECT`
+- L56 · `private boolean stickyWireTool`
+- L57 · `private String placeType`
+- L58 · `private int placeRotation`
+- L59 · `private Point mouseGrid = new Point(0, 0)`
+- L60 · `private boolean mouseInside`
+- L62 · `private List<Point> wirePoints`
+- L63 · `private boolean wireByDrag`
+- L65 · `private Circuit dragBase`
+- L66 · `private Point dragStart`
