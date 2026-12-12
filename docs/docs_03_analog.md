@@ -313,3 +313,58 @@ $$
 
 `reset` xóa vdLast, crossings, snaps. Iteration 0 đặt vdLast bằng điện áp thử và xóa hai bộ đếm. Ở mỗi lượt, chỉ khi $(v_{\rm Last}-c)(v-c)<0$ và $|v-v_{\rm Last}|>4b$ mới tăng crossings. Từ lần thứ hai nếu snaps<3, kéo điểm stamp về c, tăng snaps, markLimited. Nếu nhánh đó không chạy và crossings>6, thay đổi từ vdLast theo dấu của hiệu với độ lớn $\max(4b,0.25|v_{\rm Last}-c|)$ rồi markLimited. Lưu điểm đã sửa làm vdLast. Mục tiêu là thoát tình trạng hai tiếp tuyến bão hòa luân phiên, đồng thời cho phép lần chuyển rail đầu của phản hồi dương.
 
+### `engine/src/main/java/circuitsim/engine/analog/LuSolver.java`
+
+- L3 · `final class LuSolver`
+- L4 · `static final class SingularException extends Exception`
+- L5 · `final int column`
+- L7 · `SingularException(int column)`
+- L13 · `private LuSolver()`
+- L15 · `static void solve(double[][] a, double[] b) throws SingularException`
+
+Lớp nội bộ chỉ có `solve` tĩnh. `SingularException` giữ column final, gọi super(null,null,false,false) để tắt suppression và stack trace. Tên column có thể chứa **chỉ số hàng** nếu lỗi phát hiện khi quét ban đầu.
+
+1. Đặt m=b.length. Tính $s_r=\max_j|a_{rj}|$ trên ma trận đầu. Hệ số không hữu hạn hoặc hàng toàn 0 gây SingularException(r). Không kiểm tra b tại đây.
+2. Với cột k, chọn $p=\arg\max_{r\ge k}|a_{rk}|/s_r$ bằng so sánh lớn hơn nghiêm ngặt, hòa thì giữ hàng trước. Tỉ lệ tốt nhất phải **lớn hơn** $10^{-15}$. Đổi đồng thời tham chiếu hai hàng, hai phần tử b và hai scale. Scale đi theo hàng gốc, không tính lại sau mỗi lần khử.
+3. Kiểm pivot hữu hạn và khác 0. Tính inv=1/pivot, $f=a_{rk}\,\mathrm{inv}$. Nếu f=0 bỏ qua. Nếu khác, đặt $a_{rk}=0$, trừ $f a_{kj}$ cho các cột j>k và trừ $f b_k$ khỏi $b_r$.
+4. Thế lùi $b_r\gets(b_r-\sum_{j>r}a_{rj}b_j)/a_{rr}$ từ m−1 về 0. b chính là nghiệm. Đây là khử Gauss với chọn trụ từng phần có chuẩn hóa, tương đương áp dụng $PA=LU$ và thế tiến đồng thời. Không giữ các hệ số L để giải lại RHS khác.
+
+Ví dụ hàng [1,1000] có pivot tuyệt đối 1 nhưng tỉ lệ 0.001, hàng [0.5,1] có tỉ lệ 0.5 nên được chọn trước. Chi phí ma trận đặc $O(m^2)$ bộ nhớ, $O(m^3)$ thời gian mỗi lần giải. Chụp cả a và b trước solve để kiểm $Ax-b$ độc lập.
+
+### `engine/src/main/java/circuitsim/engine/analog/AnalogSolver.java`
+
+- L9 · `public final class AnalogSolver`
+- L10 · `static final double GMIN = 1e-12`
+- L11 · `private static final int MAX_ITERATIONS = 150`
+- L12 · `private static final int MAX_HALVINGS = 12`
+- L14 · `private final List<AnalogElement> elements`
+- L15 · `private final String[] nodeNames`
+- L16 · `private final Mna mna`
+- L17 · `private final AnalogState st`
+- L18 · `private final boolean nonlinear`
+- L19 · `private int worstRow = -1`
+- L21 · `public AnalogSolver(List<AnalogElement> elements, String[] nodeNames)`
+- L40 · `public void reset()`
+- L48 · `public double time()`
+- L50 · `public int nodeCount()`
+- L52 · `public double voltage(int node)`
+- L54 · `public double current(AnalogElement e)`
+- L64 · `public void solveDc() throws SimulationException`
+- L82 · `public void advance(double dt) throws SimulationException`
+- L87 · `private void advanceSegment(double dt, int depth) throws SimulationException`
+- L96 · `private boolean tryStep(double dt) throws SimulationException`
+- L120 · `private void accept()`
+- L125 · `private SimulationException lastFailure`
+- L127 · `private boolean newton(boolean allowRetry) throws SimulationException`
+- L176 · `private SimulationException convergenceError(String where)`
+- L184 · `private String unknownName(int row)`
+
+**Khởi tạo và đọc.** Constructor sao list, clone tên, tính N, gán branch liên tiếp cho từng element có branchCount>0 và OR các isNonlinear. Tạo Mna, AnalogState rồi reset. `reset` fill x,prev bằng 0, đặt time=0, dc=true và gọi reset từng element. Không xóa riêng dt, iteration, worstRow, limited hay lastFailure ở đây. `time` trả st.time, `nodeCount` có cả đất. `voltage` đọc prev với ngoại lệ node 0 luôn 0. `current` lưu x, trỏ x sang prev trong try, trả e.current rồi khôi phục trong finally. Không kiểm e có thuộc solver.
+
+**Vòng newton(allowRetry).** Đặt lastFailure=null. Nếu tuyến tính chỉ một lượt, nếu có phần tử phi tuyến tối đa `MAX_ITERATIONS = 150`.
+
+1. Ghi iteration từ 0, clear ma trận, cộng `GMIN = 1e-12` vào đúng N đường chéo node, không cộng vào branch. Xóa limited rồi gọi stamp theo thứ tự danh sách.
+2. Clone mna.b thành rhs, gọi LuSolver.solve(mna.a,rhs). Hệ được xây cho nghiệm kế tiếp trực tiếp. Với $F(x)=0$, dạng Newton tương đương $J(x_k)x_{k+1}=J(x_k)x_k-F(x_k)$ khi không dùng giới hạn điểm stamp.
+3. Kiểm hữu hạn từng nghiệm. Với nghiệm cũ $x_i$ và mới $y_i$ tính
+
+$$
