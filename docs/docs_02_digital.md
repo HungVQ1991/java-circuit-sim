@@ -268,3 +268,28 @@ Không có rollback chung. Nếu analog ném lỗi sau một phần bước, đ�
 - `Parts.gate` truyền input trước output. Gate và FlipFlop của registry mặc định 10n s và kiểm tra POSITIVE. API Engine cho delay 0 nên có thể kiểm vòng tức thời bằng JUnit. `Clock` mặc định 1 Hz, `LogicInput` mặc định false trong registry.
 - `CompiledCircuit.toggle` gọi Binding của logic-switch, sau đó runUntil tại giờ hiện hành. Việc này đủ đổi dây trực tiếp. Cổng có delay phía sau chờ các bước tương lai. `snapshot` lấy value theo ánh xạ digitalNet, không lấy output của riêng nguồn.
 - `SimulationController.tick` có thể gọi nhiều step trước một lần chụp. Nếu dt lớn hơn chu kỳ clock, DigitalSimulator vẫn xử lý các cạnh ở giữa. UI chỉ thấy mẫu cuối. `SimulationException.getMessage()`, `hint()` và `culprit()` chuyển thành Problem. Một lỗi IllegalArgumentException cấu hình không đi theo cùng nhánh.
+
+**Truy vết mẫu.** Nguồn LOW → NOT 10 ns → BUFFER 10 ns. Sau reset, hai net cổng Z. Tại 0 sau pha nguồn, NOT yêu cầu HIGH và BUFFER đọc Z yêu cầu X. Tại 10 ns cả HIGH và X được áp dụng trước khi evaluate. BUFFER yêu cầu HIGH tại 20 ns. Tại 20 ns hai net đều HIGH. Nếu gọi settleOperatingPoint ngay sau reset, các lô này cùng nằm tại 0. Không suy ra mọi tầng đều tránh được X thoáng qua.
+
+## 5. Trường hợp biên, lỗi và kiểm thử
+
+### `engine/src/test/java/circuitsim/engine/DigitalSimulatorTest.java`
+
+- L19 · `final class DigitalSimulatorTest`
+- L20 · `private static final double DELAY = 1e-9`
+- L23 · `void gateTruthTables()`
+- L36 · `void unknownsPropagateUnlessControlled()`
+- L45 · `void floatingInputGivesUnknownOutput() throws Exception`
+- L56 · `void fullAdderTruthTable() throws Exception`
+- L82 · `void dFlipFlopCapturesOnRisingEdge() throws Exception`
+- L102 · `void jkFlipFlopToggles() throws Exception`
+- L116 · `void conflictingDriversGiveUnknown() throws Exception`
+- L126 · `void ringOscillatorWithDelayRuns() throws Exception`
+- L140 · `void zeroDelayLoopIsDetected()`
+- L156 · `void unconnectedFlipFlopOutputDoesNotCrashAndIsDefinedAtZero() throws Exception`
+- L167 · `void reducingGateDelayCancelsStaleEvent() throws Exception`
+- L187 · `void startupDoesNotEmitSpuriousXGlitchOnDelayedGates() throws Exception`
+- L200 · `void liveClockFrequencyChangeReschedulesImmediately() throws Exception`
+- L212 · `void nextEventTimeDiscardsCancelledClockWakes() throws Exception`
+
+Chạy `./gradlew :engine:test --tests circuitsim.engine.DigitalSimulatorTest`. `DELAY = 1e-9` s là hằng trong test, khác mặc định của registry.
