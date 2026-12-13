@@ -358,3 +358,68 @@ Không có thuộc tính thì hiện lời nhắc. Hai loại switch có hướn
 - L617 · `private Symbols.Readings readings()`
 - L623 · `public Logic logic(Component c, int pin)`
 - L625 · `public double voltage(Component c, int pin)`
+- L627 · `public double current(String id)`
+- L629 · `public Boolean switchOn(String id)`
+- L633 · `private String describe(double wx, double wy)`
+- L668 · `private static String describeNet(CompiledCircuit cc, Snapshot s, int net)`
+- L677 · `protected void layoutChildren()`
+- L685 · `void redraw()`
+- L690 · `private void paint(GraphicsContext g, double width, double height, double zoom, double panX, double panY)`
+- L825 · `private static void drawPart(GraphicsContext g, Component c, Symbols.Readings r, Color ink, double s, double panX, double panY, double alpha)`
+- L836 · `private static void drawCaption(GraphicsContext g, Component c, Symbols.Readings r, Color ink, double s, double panX, double panY)`
+- L854 · `private void drawNodeVoltages(GraphicsContext g, CompiledCircuit cc, Snapshot snap, double s, double panX, double panY)`
+
+Pane chứa một Canvas, minSize 200×150, nhận focus. Constructor gắn pressed, dragged, released, moved, scrolled, keyPressed. Mouse entered chỉ bật mouseInside, exited tắt và redraw. `setStatusSink/setToolListener` thay callback rỗng mặc định. `tool/zoom` trả trạng thái. `setHighlighted` sao tập ID rồi vẽ lại. `setShowVoltages` đổi cờ và vẽ lại, không tắt số đo của probe.
+
+**Không gian tọa độ và hit-test**
+
+`GRID = 16`, zoom ban đầu 1.25, panX=panY=60 px. `scale` trả $s=16z$ px/ô. `worldX/worldY` là phép nghịch đảo của
+
+$$
+p_{\rm screen}=p_{\rm pan}+s p_{\rm world},\qquad
+p_{\rm world}=(p_{\rm screen}-p_{\rm pan})/s.
+$$
+
+`snap` dùng Math.round từng thành phần rồi ép int, nên −0.5 về 0. `clampZoom` kẹp [0.25,4], tương ứng 4…64 px/ô. `zoomAround` giữ nguyên điểm thế giới dưới con trỏ bằng cách tính w trước, cập nhật zoom, đặt pan mới bằng $p_{\rm screen}-s'w$, redraw và báo phần trăm. `zoomBy` dùng tâm Pane. `scrolled` bỏ deltaY=0, còn lại nhân 1.15 hoặc nghịch đảo tại con trỏ rồi consume. Ví dụ (140,100) ban đầu ứng với (4,2). Zoom ×1.25 quanh đó cho s=25 và pan=(40,50).
+
+`circuitBounds` hợp worldBounds của mọi component với mọi đỉnh dây, trả null nếu rỗng. `fit` bỏ qua khi kích thước không dương. Rỗng khôi phục zoom và pan ban đầu. Còn lại lấy $w=\max(1,x_1-x_0+4)$, h tương tự, $z=\mathrm{clampZoom}(\min(W/(16w),H/(16h)))$, dịch tâm hộp về tâm Pane rồi redraw. Hộp không tính caption, zoom tối thiểu có thể khiến mạch lớn vẫn bị cắt.
+
+| Phương thức | Vùng và thứ tự xét |
+|---|---|
+| `pinNear` | Duyệt component và chân từ đầu. Cả hai sai lệch tuyệt đối ≤ max(0.35,6/s). Vùng vuông, trả điểm đầu thỏa. |
+| `hitComponent` | Duyệt component từ cuối để ưu tiên phần tử vẽ sau. worldBounds nới 0.3 ô mỗi phía, kể cả phần rỗng trong hộp. |
+| `hitWire` | Duyệt dây và đoạn từ đầu, lấy dây đầu có khoảng cách ≤ max(0.3,5/s). Không tối ưu khoảng cách nhỏ nhất. |
+| `isConnectionPoint` | Point trùng chân hoặc Wire.contains trên đoạn bất kỳ. Dùng để kết thúc dây tại điểm lưới chính xác. |
+
+`distanceToSegment` đặt $d=b-a$, $u=\mathrm{clamp}(((p-a)\cdot d)/(d\cdot d),0,1)$ hoặc 0 nếu đoạn suy biến, trả $\lVert p-a-ud\rVert_2$ qua hypot. `connectivity` dựng Connectivity.of khi cache null hoặc revision đổi, rồi lưu connectivityRevision. Kết nối để vẽ chấm đến từ cache này. Kết nối để lấy giá trị đến từ compiled.
+
+**Công cụ và lệnh chỉnh sửa**
+
+- `beginPlace` hủy thao tác, đặt PLACE, lưu placeType, placeRotation=0. `beginWireTool` hủy thao tác, đặt WIRE với stickyWireTool=true. Cả hai đặt CROSSHAIR, báo toolListener, lấy focus rồi redraw. `selectTool` cancelOperation rồi redraw.
+- `placePart` gọi Edits.place trong doc.edit, dùng mảng một phần tử để nhận ID từ lambda, sau đó select riêng ID. `deleteSelection` chụp tập chọn, bỏ qua khi trống, edit xóa rồi clearSelection.
+- `rotateSelection` trong PLACE chỉ tăng góc ghost modulo 4. Ở chế độ khác cần có part, gọi Edits.rotate rồi chỉ giữ dây cũ vẫn tồn tại theo equals. `moveSelection` cho phím mũi tên chụp hai tập, edit Edits.move, dịch từng dây đã chọn bằng translate để tạo tập chọn tương ứng.
+- `toggle` khi active gọi sim.toggle và không sửa model. Khi STOPPED hoặc FAILED chọn khóa closed cho switch, on cho logic-switch, đảo Boolean.parseBoolean rồi updateComponent. Trường hợp FAILED listener sẽ reset phiên. Đổi lúc paused tác động phiên hiện tại, Reset sẽ bỏ thay đổi đó.
+- `addRoute` bỏ đích bằng điểm cuối. Đi chéo thì thêm góc (x đích, y cũ) trước. `finishWire` nếu có ít nhất hai điểm thì Wire.route chuẩn hóa và edit thêm dây khi khác null. Xóa wirePoints, wireByDrag. WIRE không sticky quay lại SELECT, đồng bộ cursor và listener. Sticky WIRE chờ tuyến mới. Enter và chuột phải chỉ hoàn tất các điểm đã ghi, không tự thêm phần xem trước tới mouseGrid.
+
+**Chuỗi sự kiện chuột**
+
+1. `pressed` lấy focus, tính world và snap, lưu mouseGrid. Pan ưu tiên khi giữ Space, nút giữa, hoặc nút phải ngoài WIRE, với điều kiện dragBase và band đều null và không wireByDrag. Ngoại lệ chuột phải trong PLACE không giữ Space thì hủy. Khi pan lưu panButton, panMouseX/Y, cursor CLOSED_HAND nếu Space, còn lại MOVE. Chuột phải WIRE ngoài nhánh pan hoàn tất tuyến đang có hoặc hủy công cụ nếu chưa có tuyến.
+2. Nút chính trong PLACE đặt part tại gp, giữ Shift để đặt tiếp. WIRE bắt đầu bằng gp, các lần sau addRoute, kết thúc nếu double-click hoặc gp là điểm kết nối. SELECT chuyển cho `pressSelect`. Chế độ WIRE dùng snap, không dùng ngưỡng pinNear để hút đích.
+3. `pressSelect` ưu tiên pinNear, nếu có thì lấy đúng chân làm đầu dây và wireByDrag=true. Nếu không, xét component trước wire. Chỉ ghi pendingToggle khi trúng đúng loại switch và không Shift. Shift đảo tư cách thành viên. Không Shift trên mục đã chọn giữ nguyên nhóm, trúng mục mới thay toàn nhóm. Phát select. Nếu không vừa bỏ chọn và tập còn phần tử, chụp dragBase=circuit.copy(), dragStart=gp, dragParts, dragWires, đặt delta 0. Vùng trống xóa chọn nếu không Shift và khởi tạo band bốn tọa độ pixel.
+4. `dragged` cập nhật mouseGrid. Pan cộng chênh pixel liên tiếp và đánh dấu spacePanned nếu giữ Space. Kéo dây từ chân chỉ redraw. Với dragBase, delta luôn tính từ dragStart. Nếu delta không đổi thì bỏ qua. Khi đổi, đặt dragging=true và xóa pendingToggle. Delta trở về 0 thì preview dragBase và khôi phục tập cũ. Còn lại copy lại dragBase, Edits.move trên bản mới, doc.preview và select các dây đã dịch. Không cộng dồn phép định tuyến của frame trước. Nếu đang khoanh vùng thì cập nhật hai tọa độ cuối band.
+5. `released` kết thúc pan đúng nút, trả cursor theo spaceHeld. Ngoài pan chỉ nhận nút chính. Nếu wireByDrag và gp khác chân đầu, addRoute rồi finishWire. Nếu cùng chân, chuyển sang WIRE không sticky, chờ click tiếp. Nhấn gần chân nhưng snap sang điểm khác ở zoom nhỏ có thể tạo dây ngắn.
+6. Khi có dragBase và đã kéo tới delta khác 0, gọi commit. Nếu đã kéo về gốc thì preview gốc lại. Nếu còn pendingToggle thì toggle. Xóa trạng thái drag. Band đổi min/max pixel sang world, dùng Shift **lúc nhả** để quyết định hợp thêm với chọn cũ. Chọn part nếu toàn bounds nằm trong, chọn dây nếu mọi đỉnh nằm trong, tính cả biên. Bỏ band và phát select.
+
+`cancelOperation` trả cờ có wirePoints, tool khác SELECT, band, dragging hoặc panning. Nếu có dragBase và đã kéo thì preview bản gốc, select tập gốc. Xóa dragBase, dragging, delta, pendingToggle, panning, panButton, dây nháp, band, stickyWireTool và placeType. Quay về SELECT, cursor DEFAULT rồi báo listener. Không hoàn tác revision hay khôi phục phiên chạy đã bị reset bởi preview. Không hoàn pan đã dịch. `toolCursor` chọn DEFAULT cho SELECT, còn lại CROSSHAIR. `setSpaceHeld` trả cờ spacePanned trước đó, ghi held, xóa cờ panned, cập nhật OPEN_HAND hoặc cursor công cụ khi không pan. Nhả Space khi đang pan kết thúc pan luôn.
+
+**Phím và hover.** `keyPressed` bỏ qua shortcut hoặc Alt, consume phím đã xử lý. Escape hủy, nếu cancel trả false thì clearSelection. R xoay, W vào WIRE sticky, Delete/Backspace xóa, Enter kết thúc dây đã có, mũi tên dịch một ô, Plus/Equals/Add và Minus/Subtract zoom 1.25 hoặc nghịch đảo. `moved` bật mouseInside, cập nhật mouseGrid, status từ describe, chỉ redraw nếu công cụ khác SELECT hoặc đang có wirePoints.
+
+`liveCircuit` chỉ trả compiled khi matches. `readings` đòi thêm latest khác null, nếu thiếu dùng Symbols.NONE. Adapter ẩn danh giữ snapshot và connectivity của đúng phiên. logic/voltage dùng netOf(id,pin), current dùng ID và switchOn đọc switches.get. `describe` ưu tiên component rồi dây, không ưu tiên chân như pressSelect. Khi live, dây dùng indexOf rồi `describeNet` lấy netName kèm symbol nếu logic khác null, còn lại định dạng V. Probe đọc chân 0, lamp đọc logic, part khác hiển thị dòng nếu không NaN. Khi thiếu dữ liệu thì tên kèm gợi ý switch hoặc hướng dẫn theo tool. Status hover có thể ghi đè thông báo trạng thái.
+
+**Thứ tự vẽ.** `layoutChildren` chỉ đổi kích thước Canvas và redraw khi chiều rộng/cao khác Pane. `redraw` lấy GraphicsContext2D rồi gọi `paint` với zoom và pan hiện tại. Không có cơ chế chỉ vẽ lại vùng thay đổi.
+
+1. Reset transform bằng Affine đơn vị, tô trắng, lấy circuit, readings và snapshot nếu khớp. Lưới chỉ hiện khi s≥5. Bước 2 ô khi s<10, còn lại 1. Với trục x, điểm đầu là floorDiv(floor(−panX/s),step)·step và điểm cuối ceil((width−panX)/s), tương tự y. Chấm vuông cạnh max(1,1.2·zoom). floorDiv giữ đúng pha khi pan qua gốc âm.
+2. Vẽ dây theo thứ tự danh sách với đầu ROUND, polyline đổi từng điểm sang pixel. Mặc định WIRE và độ rộng cơ sở 2, HIGH dùng Symbols.HIGH và 3, X dùng UNKNOWN, Z nét [4,4]. Selection ghi đè màu, giữ độ dày và kiểu đứt. Độ dày thực max(1,0.8·zoom·cơ sở). Xóa dash, vẽ junction bán kính max(3,3.5·zoom) bằng WIRE.
+3. Mỗi part lấy ink theo ưu tiên selected, problem, INK. `drawPart` save, đặt alpha, translate tới gốc màn hình, scale(s,s), rotate(rotation·90°), gọi Symbols.draw rồi restore. Điểm local p xuất hiện ở $pan+s(C+R p)$. Khung khi có vấn đề hoặc được chọn nới 0.4 ô, nét 1.5 dash [5,4], màu ưu tiên problem trước selected. Vòng chân lẻ màu PROBLEM rộng 1.2, bán kính max(2.5,2.5·zoom). Cả DIGITAL_OUT lẻ cũng có vòng dù compiler bỏ cảnh báo này.
+4. `drawCaption` bỏ ground, font max(9,0.75s). Nếu rộng ≥ cao, đặt giữa phía trên cách 0.15 ô. Còn lại đặt bên phải cách 0.4 ô tại trung điểm dọc. Vẽ ngoài transform ký hiệu nên chữ không quay.
+5. `drawNodeVoltages` chỉ khi showVoltages và có snapshot. Duyệt dây, giữ một nhãn mỗi net analog bằng HashSet done, bỏ ground. Nhãn ở giữa **đoạn đầu của dây đầu tiên**, dịch (+3,−2) px. Font $f=\max(9,0.65s)$, nền trắng alpha 0.8 rộng $0.62f\cdot\mathrm{length}+4$, cao $1.25f$, chữ #6b4fbb. Net chỉ có chân trùng mà không dây thì không có nhãn này.
