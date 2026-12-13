@@ -418,3 +418,43 @@ Clone hai mảng cả khi tạo và khi gọi accessor toàn mảng. Hai map sao
 
 ## 4. Hợp đồng bàn giao
 
+| Nơi giao | Đầu vào | Kết quả và trách nhiệm |
+|---|---|---|
+| Document → Edits | Circuit đang sở hữu, tập ID và Wire, delta nguyên | Sửa trực tiếp. App phát STRUCTURE, lọc lựa chọn cũ và loại phiên chạy lỗi thời. |
+| PropertiesPane → model | Chuỗi đã validate, ID hiện hữu | updateComponent thay record và phát PROPERTY. Cần phân biệt thay mặc định với toggle trạng thái chạy. |
+| SimulationController → compiler | circuit.copy() của revision đang chạy | Kiểm ok trước khi dùng compiled. Giữ cả warning. Không suy ra DC đã được giải từ ok. |
+| Core → AnalogSolver | Element cùng thứ tự, names có ground | Đọc voltage theo node, current theo instance. Dòng hai chân dương theo chân 0 sang 1. |
+| Core → DigitalSimulator | netCount, element, output hợp lệ | value là mức tổng hợp, có thể Z. Đầu vào logic chuyển Z thành X. |
+| Core → canvas | Snapshot và Connectivity cùng phiên | Với dây i dùng netOfWire(i), với chân dùng netOf(id,pin), sau đó mới đọc số đo. |
+
+Ví dụ đặt nguồn DC ngang tại (0,0), R ngang trùng vị trí và GND tại (4,0). Chân + là net hình học 0 nhưng node analog 1, chân − là net 1 nhưng node 0. Sau bước đầu, `snapshot.voltage(0)` xấp xỉ 5 V và `current("R1")` xấp xỉ 5 mA. Gọi thẳng `analog.voltage(0)` sẽ luôn cho 0. Đây là phép thử nhanh khi thấy ground và N1 bị đảo.
+
+## 5. Trường hợp biên, lỗi và kiểm thử
+
+Chạy từ gốc dự án bằng `./gradlew :core:test`. Các mục dưới diễn giải điều kiện và assertion trong mã kiểm thử.
+
+### `core/src/test/java/circuitsim/core/CompilerTest.java`
+
+- L16 · `final class CompilerTest`
+- L17 · `private static void wire(Circuit c, int... xy)`
+- L23 · `private static boolean has(List<Problem> problems, boolean error, String text, String id)`
+- L29 · `void missingGroundIsAnError()`
+- L39 · `void shortedSourceIsHighlighted()`
+- L50 · `void parallelVoltageSourcesAreAnError()`
+- L62 · `void floatingNodeAndLoosePinAreFlagged()`
+- L76 · `void analogWiredToLogicIsAnError()`
+- L87 · `void invalidPropertyIsReported()`
+- L97 · `void emptyCircuitAndStrayGroundAreRejected()`
+- L112 · `void opAmpOutputShortToGroundAndCrossPropertyErrorsAreCaught()`
+- L127 · `void danglingWireStillFlagsLoosePin()`
+
+`wire` đọc cặp x,y và route, giả định số đối số chẵn và đường hợp lệ. `has` so mức lỗi, substring message và tùy chọn ID.
+
+- `missingGroundIsAnError` đặt nguồn và R song song nhưng thiếu GND, yêu cầu ok false và no ground.
+- `shortedSourceIsHighlighted` đi dây vòng nối hai cực, đòi shorted gắn V1 để UI chọn đúng phần tử.
+- `parallelVoltageSourcesAreAnError` ghép cả hai đầu hai nguồn. V2 khép chu trình dù giá trị giống nhau.
+- `floatingNodeAndLoosePinAreFlagged` hai tụ nối tiếp cô lập node chung, đầu R1 bỏ hở. C1 nhận floating, R1 nhận not connected, vẫn build.
+- `analogWiredToLogicIsAnError` output SW trùng chân R. Có GND vẫn phải bác net hỗn hợp.
+- `invalidPropertyIsReported` thay resistance bằng abc, kiểm cả message và IDs chứa R1.
+- `emptyCircuitAndStrayGroundAreRejected` phân biệt không có linh kiện với GND đặt xa nguồn. Trường hợp sau thiếu ground thực.
+- `opAmpOutputShortToGroundAndCrossPropertyErrorsAreCaught` rail 0/5 bị check chặn trước. Đổi 5/0 mới lộ short output U1.
