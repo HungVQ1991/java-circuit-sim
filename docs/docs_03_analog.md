@@ -368,3 +368,58 @@ Ví dụ hàng [1,1000] có pivot tuyệt đối 1 nhưng tỉ lệ 0.001, hàng
 3. Kiểm hữu hạn từng nghiệm. Với nghiệm cũ $x_i$ và mới $y_i$ tính
 
 $$
+T_i=10^{-6}\max(|y_i|,|x_i|)+
+\begin{cases}10^{-9}& i<N\\10^{-12}&i\ge N,\end{cases}
+\quad E=\max_i\frac{|y_i-x_i|}{T_i}.
+$$
+
+4. Thay st.x bằng rhs. Tuyến tính trả true ngay. Phi tuyến cần iter>0, $E\le1$ và limited=false. Lưu worstRow theo tỉ lệ lớn nhất khi chưa đạt. Nếu tất cả sai lệch 0 thì worst có thể là −1. Hết lượt trả false. Đây là kiểm thay đổi giữa hai nghiệm, không có ngưỡng residual độc lập.
+
+| Tình huống | Phản ứng |
+|---|---|
+| LU singular hoặc rhs không hữu hạn, mạch tuyến tính | Ném SimulationException ngay cả khi allowRetry=true |
+| Phi tuyến, allowRetry=false và iter=0, cùng lỗi | Ném ngay, bỏ qua source stepping |
+| Phi tuyến còn lại, cùng lỗi | Lưu lastFailure và trả false |
+| Hết vòng không hội tụ | Trả false, dùng convergenceError nếu không có lastFailure |
+
+**DC.** `solveDc` đặt dc=true, dt=0, x=prev.clone(), sourceScale=1 và gọi newton(false). Nếu trả false, đặt x bằng vector 0 và thử newton(true) tại $k/10$ với k=1…10. Dùng nghiệm mức trước làm đoán mức sau, dừng ở mức lỗi đầu tiên, trả sourceScale về 1. Chỉ VoltageSource trong các lớp hiện có nhân hệ số này. Nếu vẫn thất bại ném lastFailure hoặc convergenceError. Thành công mới gọi `accept` một lần. Không tự đưa time về 0.
+
+**Quá độ.** `advance` yêu cầu dt hữu hạn dương, gọi `advanceSegment(dt,0)`. `tryStep` lưu time,dt,dc trước đó, chuyển sang dc=false, đưa thời gian tới cuối khoảng, đặt dt mới và clone prev vào x. Chạy newton(true), thành công thì accept, đánh dấu accepted. finally khôi phục ba trường đã lưu nếu chưa accepted. x tạm và trạng thái giới hạn của linh kiện không được sao lưu toàn bộ. `accept` clone x vào prev trước khi gọi từng e.accept.
+
+Nếu tryStep trả false, ở độ sâu dưới `MAX_HALVINGS = 12` giải đệ quy hai nửa liên tiếp. Độ sâu 12 vẫn thử trước khi báo lỗi. Khoảng nhỏ nhất theo lý thuyết là $dt/4096$, tối đa 4096 lá thành công. Đây là chia để đạt hội tụ, không phải điều khiển sai số cắt cụt. Nếu nửa đầu thành công và nửa sau thất bại, nửa đầu **vẫn được chấp nhận**. Nếu tryStep ném trực tiếp thì không vào nhánh chia.
+
+`unknownName` chuyển hàng node thành chuỗi node kèm nodeNames[row+1]. Hàng còn lại trừ N rồi dò khoảng branch của từng element, nếu không tìm thấy dùng branch k. `convergenceError` dùng worstRow hoặc the circuit, kèm gợi ý giảm bước, thêm điện trở nối tiếp hay kiểm tra hồi tiếp. Thời gian thất bại in Locale.ROOT với %.4g s. Lỗi singular gợi ý vòng nguồn hoặc cuộn cảm, lỗi số không hữu hạn gợi ý tham số cực trị.
+
+### `engine/src/main/java/circuitsim/engine/SimulationException.java`
+
+- L3 · `public final class SimulationException extends Exception`
+- L4 · `private final String hint`
+- L5 · `private final String culprit`
+- L7 · `public SimulationException(String message, String hint, String culprit)`
+- L13 · `public String hint()`
+- L15 · `public String culprit()`
+
+Constructor chuyển message cho Exception, lưu hint và culprit final, không ép khác null. `hint` trả hướng dẫn và `culprit` trả vị trí nghi ngờ. Digital có thể dùng tên cổng. Analog có thể trả node N1 thay vì ID component. UI đưa chuỗi này vào danh sách ID nếu khác null nên không phải lỗi nào cũng chọn được ký hiệu.
+
+## 4. Hợp đồng bàn giao
+
+- Core phải cung cấp names[0] cho đất và đủ tên cho mọi node dương. Đảm bảo chỉ số hợp lệ trước constructor. Cần phân biệt số net hình học và node Engine. Nhiều net đất rời đều thành 0.
+- Core kiểm vòng nguồn áp, ammeter và output opamp. Cuộn cảm không có cờ sourceLike dù stamp DC là ngắn mạch. GMIN không xử lý được hai ràng buộc nguồn phụ thuộc tuyến tính. Giữ nhánh phát hiện singular ngay cả khi compiler báo ok.
+- `Simulator.solveOperatingPoint` ổn định digital trước DC. `Simulator.step` gọi advance rồi mới lấy time để chạy digital. `SimulationController` khi Run lấy snapshot sau reset và bước trực tiếp, vì vậy cần test cả chuỗi có và không có solveDc.
+- Binding giữ instance dùng đo. `CompiledCircuit.toggle` chỉ thay closed của Switch, `snapshot` trước step kế tiếp vẫn dùng solvedClosed. Không đổi tên hay thứ tự chân nếu chưa đồng bộ Parts, phép đo và test.
+- Khi thêm phần tử động, xác định chiều dòng, số branch, stamp DC, stamp quá độ, dữ liệu chỉ ghi sau accept và ý nghĩa current sau reset. Kiểm với một chân nối đất và cả hai chân khác đất để phát hiện sai dấu.
+
+## 5. Trường hợp biên, lỗi và kiểm thử
+
+### `engine/src/test/java/circuitsim/engine/AnalogSolverTest.java`
+
+- L21 · `final class AnalogSolverTest`
+- L22 · `private static String[] names(int n)`
+- L28 · `private static AnalogSolver solver(int nodes, AnalogElement... e)`
+- L32 · `private static void assertWithin1Percent(double expected, double actual)`
+- L37 · `void voltageDivider() throws Exception`
+- L49 · `void rcChargeMatchesExponential() throws Exception`
+- L61 · `void capacitorInitialVoltageDischarges() throws Exception`
+- L69 · `void rlCurrentRise() throws Exception`
+- L79 · `void seriesRlcStepResponse() throws Exception`
+- L97 · `void inductorIsShortInDc() throws Exception`
