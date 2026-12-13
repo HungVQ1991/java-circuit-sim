@@ -293,3 +293,68 @@ Không có thuộc tính thì hiện lời nhắc. Hai loại switch có hướn
 - L63 · `private boolean wireByDrag`
 - L65 · `private Circuit dragBase`
 - L66 · `private Point dragStart`
+- L67 · `private int lastDragDx`
+- L68 · `private int lastDragDy`
+- L69 · `private boolean dragging`
+- L70 · `private Set<String> dragParts = Set.of()`
+- L71 · `private Set<Wire> dragWires = Set.of()`
+- L72 · `private Component pendingToggle`
+- L74 · `private double[] band`
+- L75 · `private double panMouseX`
+- L76 · `private double panMouseY`
+- L77 · `private boolean panning`
+- L78 · `private MouseButton panButton`
+- L79 · `private boolean spaceHeld`
+- L80 · `private boolean spacePanned`
+- L82 · `private Set<String> highlighted = Set.of()`
+- L83 · `private boolean showVoltages = true`
+- L84 · `private Consumer<String> status`
+- L85 · `private Runnable toolListener`
+- L87 · `private long connectivityRevision = -1`
+- L88 · `private Connectivity connectivity`
+- L90 · `SchematicCanvas(Document doc, SimulationController sim)`
+- L109 · `void setStatusSink(Consumer<String> sink)`
+- L111 · `void setToolListener(Runnable r)`
+- L113 · `Tool tool()`
+- L115 · `void setHighlighted(Set<String> ids)`
+- L120 · `void setShowVoltages(boolean show)`
+- L125 · `double zoom()`
+- L127 · `void beginPlace(String type)`
+- L138 · `void beginWireTool()`
+- L148 · `void selectTool()`
+- L153 · `void zoomBy(double factor)`
+- L157 · `void fit()`
+- L174 · `private double scale()`
+- L176 · `private double worldX(double sx)`
+- L178 · `private double worldY(double sy)`
+- L180 · `private Point snap(double sx, double sy)`
+- L184 · `private static double clampZoom(double z)`
+- L186 · `private void zoomAround(double sx, double sy, double factor)`
+- L195 · `private Connectivity connectivity()`
+- L203 · `private Component hitComponent(double wx, double wy)`
+- L213 · `private Wire hitWire(double wx, double wy)`
+- L224 · `private static double distanceToSegment(double x, double y, Point a, Point b)`
+- L231 · `private Point pinNear(double wx, double wy)`
+- L243 · `private boolean isConnectionPoint(Point p)`
+- L252 · `private static double[] circuitBounds(Circuit c)`
+- L272 · `private void placePart(String type, Point at, int rotation)`
+- L278 · `void deleteSelection()`
+- L286 · `void rotateSelection()`
+- L301 · `private void moveSelection(int dx, int dy)`
+- L311 · `private void toggle(Component c)`
+- L321 · `private void addRoute(Point to)`
+- L328 · `private void finishWire()`
+- L343 · `boolean cancelOperation()`
+- L369 · `private Cursor toolCursor()`
+- L371 · `boolean setSpaceHeld(boolean held)`
+- L384 · `private void pressed(MouseEvent e)`
+- L430 · `private void pressSelect(MouseEvent e, double wx, double wy, Point gp)`
+- L477 · `private void dragged(MouseEvent e)`
+- L520 · `private void released(MouseEvent e)`
+- L574 · `private void moved(MouseEvent e)`
+- L581 · `private void scrolled(ScrollEvent e)`
+- L587 · `private void keyPressed(KeyEvent e)`
+- L613 · `private CompiledCircuit liveCircuit()`
+- L617 · `private Symbols.Readings readings()`
+- L623 · `public Logic logic(Component c, int pin)`
+- L625 · `public double voltage(Component c, int pin)`
