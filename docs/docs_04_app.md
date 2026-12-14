@@ -423,3 +423,53 @@ $$
 3. Mỗi part lấy ink theo ưu tiên selected, problem, INK. `drawPart` save, đặt alpha, translate tới gốc màn hình, scale(s,s), rotate(rotation·90°), gọi Symbols.draw rồi restore. Điểm local p xuất hiện ở $pan+s(C+R p)$. Khung khi có vấn đề hoặc được chọn nới 0.4 ô, nét 1.5 dash [5,4], màu ưu tiên problem trước selected. Vòng chân lẻ màu PROBLEM rộng 1.2, bán kính max(2.5,2.5·zoom). Cả DIGITAL_OUT lẻ cũng có vòng dù compiler bỏ cảnh báo này.
 4. `drawCaption` bỏ ground, font max(9,0.75s). Nếu rộng ≥ cao, đặt giữa phía trên cách 0.15 ô. Còn lại đặt bên phải cách 0.4 ô tại trung điểm dọc. Vẽ ngoài transform ký hiệu nên chữ không quay.
 5. `drawNodeVoltages` chỉ khi showVoltages và có snapshot. Duyệt dây, giữ một nhãn mỗi net analog bằng HashSet done, bỏ ground. Nhãn ở giữa **đoạn đầu của dây đầu tiên**, dịch (+3,−2) px. Font $f=\max(9,0.65s)$, nền trắng alpha 0.8 rộng $0.62f\cdot\mathrm{length}+4$, cao $1.25f$, chữ #6b4fbb. Net chỉ có chân trùng mà không dây thì không có nhãn này.
+6. Ghost PLACE khi chuột trong pane dùng Component ID ?, mặc định registry, Symbols.NONE, màu chọn và alpha 0.55. Dây nháp sao danh sách rồi thêm góc và mouseGrid tạm, dash [6,4], chấm đích đường kính 8 px. WIRE chưa có tuyến vẽ vòng 10 px khi chuột bên trong. Band tô màu chọn alpha 0.08 và viền 1 px. Cuối cùng nếu không có cả dây lẫn part, vẽ gợi ý giữa màn hình font 15 màu #7a8291.
+
+Dòng gợi ý mạch rỗng nhắc kéo từ palette và File menu. Trong bản này palette xử lý click/Enter và cửa sổ không tạo File menu. Khi kiểm thử hãy bám theo handler thực tế.
+
+### `app/src/main/java/circuitsim/app/Symbols.java`
+
+- L18 · `final class Symbols`
+- L19 · `interface Readings`
+- L20 · `Logic logic(Component c, int pin)`
+- L22 · `double voltage(Component c, int pin)`
+- L24 · `double current(String componentId)`
+- L26 · `Boolean switchOn(String componentId)`
+- L29 · `static final Readings NONE`
+- L30 · `public Logic logic(Component c, int pin)`
+- L32 · `public double voltage(Component c, int pin)`
+- L34 · `public double current(String id)`
+- L36 · `public Boolean switchOn(String id)`
+- L39 · `static final Color LAMP_ON = Color.web("#f5c400")`
+- L40 · `static final Color HIGH = Color.web("#1f9d55")`
+- L41 · `static final Color UNKNOWN = Color.web("#d64545")`
+- L43 · `private Symbols()`
+- L45 · `static void draw(GraphicsContext g, Component c, Readings r, Color ink)`
+- L167 · `private static Color ledColor(String name)`
+- L177 · `private static void leads(GraphicsContext g, double from, double to)`
+- L182 · `private static void resistor(GraphicsContext g)`
+- L189 · `private static void capacitor(GraphicsContext g)`
+- L195 · `private static void inductor(GraphicsContext g)`
+- L200 · `private static void sourceCircle(GraphicsContext g)`
+- L205 · `private static void plusMinus(GraphicsContext g)`
+- L213 · `private static void diode(GraphicsContext g)`
+- L219 · `private static void andGate(GraphicsContext g)`
+- L233 · `private static void orGate(GraphicsContext g, boolean exclusive)`
+- L252 · `private static void box(GraphicsContext g, PartDef def, Color ink)`
+- L269 · `static void label(GraphicsContext g, String text, double x, double y, double size, Color color)`
+- L284 · `static String caption(Component c, Readings r)`
+
+Lớp tiện ích constructor private. `Readings` tách hình vẽ khỏi controller. `NONE` trả null cho logic và switchOn, Double.NaN cho voltage và current. Không đồng nhất thiếu dữ liệu với LOW hay 0 V. `draw` tra Parts.get trước khi switch, đặt stroke và fill bằng ink, nét 0.1 ô. Nhánh default vẽ bounds cho ID đã đăng ký nhưng chưa có hình riêng. Type không có trong registry ném lỗi trước nhánh này.
+
+**Hình học cục bộ.** Mọi độ dài trong bảng tính theo ô. `leads(g,from,to)` nối (0,0) đến (from,0) và (to,0) đến (4,0). Tọa độ chân lấy theo PartDef, phần lớn hình trong draw dùng số cố định nên phải sửa đồng thời khi đổi bố trí chân.
+
+| Ký hiệu hoặc helper | Cách dựng |
+|---|---|
+| `resistor` | leads 1,3. Polyline có x = 1, 1.17, 1.5, 1.83, 2.17, 2.5, 2.83, 3. Hai đầu y=0, sáu điểm giữa xen kẽ −0.4 và 0.4. |
+| `capacitor` | leads 1.75,2.25 với hai bản đứng từ −0.8 đến 0.8. |
+| `inductor` | leads 1,3. Bốn cung OPEN 0…180°, khung cạnh 0.5 có gốc (1+0.5k,−0.25). |
+| `sourceCircle` và `plusMinus` | leads 1,3 và vòng tâm (2,0), bán kính 1. DC thêm dấu + tại (0.55,−0.6), − tại (3.45,−0.6), tạm đổi nét 0.07 rồi về 0.1. |
+| ac-voltage | Vòng như DC, thêm 21 điểm $x=1.4+1.2i/20$, $y=-0.4\sin(2\pi i/20)$ và dấu cực. |
+| ground | Đường đứng tới y=1 rồi ba thanh ngang tại y=1,1.35,1.7 với nửa độ rộng 0.8,0.5,0.2. |
+| switch | switchOn ưu tiên trước property closed. Tiếp điểm ở x=1,3 bán kính 0.15, cần từ (1.1,−0.1) tới (2.9,−0.1) khi đóng hoặc (2.7,−1) khi mở. Nhãn on/off tại (2,0.8). |
+| `diode` | leads 1.5,2.5, tam giác đặc đáy x=1.5, y=±0.6, đỉnh (2.5,0), vạch cathode x=2.5. |
