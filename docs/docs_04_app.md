@@ -473,3 +473,53 @@ Lớp tiện ích constructor private. `Readings` tách hình vẽ khỏi contro
 | ground | Đường đứng tới y=1 rồi ba thanh ngang tại y=1,1.35,1.7 với nửa độ rộng 0.8,0.5,0.2. |
 | switch | switchOn ưu tiên trước property closed. Tiếp điểm ở x=1,3 bán kính 0.15, cần từ (1.1,−0.1) tới (2.9,−0.1) khi đóng hoặc (2.7,−1) khi mở. Nhãn on/off tại (2,0.8). |
 | `diode` | leads 1.5,2.5, tam giác đặc đáy x=1.5, y=±0.6, đỉnh (2.5,0), vạch cathode x=2.5. |
+| led | Khi $I>10^{-3}$ A vẽ quầng tâm (2,0) bán kính 1, alpha $0.35+0.65\min(1,I/0.01)$. Vẽ diode rồi hai tia từ (2,−0.7),(2.5,−0.5) với vector $(0.6l,-l)$, l=0.9 khi sáng, 0.5 khi tắt. NaN không bật đèn. |
+| `ledColor` | green→LIMEGREEN, yellow→GOLD, blue→DODGERBLUE, white→LIGHTGRAY, còn lại kể cả null→RED. |
+| opamp | Tam giác (0.6,−2),(0.6,2),(3.6,0), input + ở (0,−1), − ở (0,1), output (4,0). |
+| ammeter, voltage-probe | Ammeter dùng sourceCircle với A ở tâm. Probe đi chéo tới (0.8,−0.8), vòng tâm (1.3,−1.3) bán kính 0.6, chữ V. |
+| `andGate` | Hai input y=±1, cạnh trái x=1, biên y=±1.5, hai arcTo bán kính 1.5 tạo đầu tròn đến x=3.5, output x=4. |
+| `orGate` | Input kéo tới x=1.35. Ba đường quadratic qua các điểm điều khiển (1.6,0),(2.8,1.5),(2.8,−1.5), đỉnh (3.5,0). exclusive=true cho XOR thêm đường từ (0.6,−1.5) qua control (1.2,0) tới (0.6,1.5). |
+| not, buffer | Tam giác (1,±1) tới (3.2,0). NOT thêm vòng đường kính 0.4, dây ra bắt đầu 3.6. BUFFER đi thẳng từ 3.2. |
+| logic-switch, clock | Hộp bo góc 2×2 tại (−1,−1), output (2,0). Switch lấy switchOn hoặc property on, HIGH tô xanh alpha 0.25, nhãn 1/0. Clock vẽ sáu điểm sóng vuông tại x=−0.6,0,0.6 và y=±0.4. |
+| lamp | Dây tới x=0.5, vòng tâm (1.5,0) bán kính 1. Chỉ HIGH tô LAMP_ON và thêm 8 tia góc $k\pi/4$, bán kính 1.15→1.45. Có logic thì ghi cả ký tự X hoặc Z. |
+| `box` cho dff, jkff | Hộp từ x=1 tới 4, y theo bounds. Chân x=0 đi sang cạnh trái, còn lại tới phải. Nhãn x=1.6 hoặc 3.4. CLK thay bằng dấu tam giác sâu 0.35 cao 0.6. Tên D FF hoặc JK FF tại (2.5,bottom−0.5). |
+
+`label` bỏ chuỗi null/rỗng. Dùng transform hiện tại T để lấy tâm pixel $T(x,y)$ và hệ số $s=\sqrt{T_{xx}^2+T_{yx}^2}$. Save, đặt Affine đơn vị, font System NORMAL max(7,size·s), căn giữa hai trục, vẽ rồi restore. Tâm nhãn quay cùng hình nhưng chữ luôn đứng. Nếu vẽ chữ trực tiếp trong draw, chữ sẽ quay theo linh kiện.
+
+`caption` với voltage-probe và ammeter nối ID với giá trị V hoặc A đã format. Thiếu mainValue chỉ trả ID. CHOICE nối nguyên chuỗi thuộc tính. Còn lại strip giá trị và chỉ gắn unit sát phía sau nếu unit khác rỗng, giá trị khác null và !Values.hasUnit(v). Không lấy defaultValue thay khóa bị thiếu ở đây. Giá trị null số tạo ID kèm khoảng trắng, CHOICE thiếu có thể hiện chữ null. Việc xác định đơn vị dùng cú pháp, không đối chiếu thứ nguyên.
+
+### Các tệp bố cục FXML (`app/src/main/resources/circuitsim/app/*.fxml`)
+
+Cả ba tệp dùng namespace `http://javafx.com/javafx/21` (mở trực tiếp được bằng Scene Builder 21–25 mà không cảnh báo phiên bản), chỉ dùng control chuẩn của JavaFX (không dùng custom tag cần import JAR) và khai báo `stylesheets="@app.css"` ngay trên nút gốc.
+
+| Tệp | Gốc & Controller | Nội dung chính |
+|---|---|---|
+| `main.fxml` | `BorderPane` · `MainController` | `ToolBar` trên cùng, `SplitPane` trung tâm nhúng `palette.fxml` (`fx:id="palette"`), `SplitPane` dọc gồm `<StackPane fx:id="canvasHost" />` (nơi gắn `SchematicCanvas` lúc chạy) và `TabPane` tab `Problems`, `ScrollPane` chứa `properties.fxml` (`fx:id="properties"`), thanh trạng thái `HBox` dưới cùng. |
+| `palette.fxml` | `VBox` · `PalettePane` | `prefWidth="210.0"`, `spacing="6.0"`, padding 8, nhãn `Parts` (`.pane-title`) và `<TreeView fx:id="tree" showRoot="false" VBox.vgrow="ALWAYS" />`. |
+| `properties.fxml` | `VBox` (`fx:id="container"`) · `PropertiesPane` | `prefWidth="250.0"`, `spacing="8.0"`, padding 8, cùng hai nhãn hướng dẫn tĩnh hiển thị mặc định khi chưa có part được chọn hoặc khi mở bằng Scene Builder. |
+
+### `app/src/main/resources/circuitsim/app/app.css`
+
+Stylesheet được gắn qua `stylesheets="@app.css"` ngay trên nút gốc của `main.fxml`, `palette.fxml` và `properties.fxml` để áp dụng đồng nhất cả lúc chạy lẫn khi xem trước trong Scene Builder. CSS tác động control và pane, nét vẽ GraphicsContext có bảng màu riêng.
+
+| Selector | Quy tắc và vị trí |
+|---|---|
+| `.root` | Font 13px dùng chung |
+| `.pane-title` | Đậm 14px cho tiêu đề palette và properties |
+| `.muted` | #6b7280, 12px cho gợi ý và hint |
+| `.error-text` | #c92a2a, 12px cho lỗi trường nhập |
+| `.invalid` | Viền #c92a2a rộng 1.5, do showError thêm/xóa |
+| `.state-label` | Đậm, padding 0 8 0 8 |
+| `.time-label` | monospace, padding 0 8 0 8 |
+| `.status-bar` | Padding 3 8 3 8, nền #f1f3f5, viền #dee2e6 rộng 1 0 0 0 |
+| `.palette-folder` | Chữ đậm trên ô nhóm |
+| `.problem-error` | Chữ đậm #c92a2a |
+| `.problem-warning` | Chữ đậm #b35c00 |
+
+## 4. Hợp đồng bàn giao
+
+| Nơi giao | Dữ liệu và ảnh hưởng |
+|---|---|
+| PalettePane → SchematicCanvas | PartDef.id, không phải tên hiển thị. beginPlace chỉ đổi công cụ. Click mới tạo Component bằng Edits.place. |
+| SchematicCanvas → Edits | Điểm và delta nguyên theo ô. Dây theo giá trị. move có thể tách chữ T, thêm cầu hoặc thay thứ tự dây. Không dùng lại wire index cũ. |
+| PropertiesPane → Document | Chuỗi raw hợp lệ, ID tra lại trước khi thay. PROPERTY bắt buộc làm mất hiệu lực phiên đã compile ngay cả khi revision khớp. |
