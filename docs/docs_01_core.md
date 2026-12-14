@@ -458,3 +458,38 @@ Chạy từ gốc dự án bằng `./gradlew :core:test`. Các mục dưới di�
 - `invalidPropertyIsReported` thay resistance bằng abc, kiểm cả message và IDs chứa R1.
 - `emptyCircuitAndStrayGroundAreRejected` phân biệt không có linh kiện với GND đặt xa nguồn. Trường hợp sau thiếu ground thực.
 - `opAmpOutputShortToGroundAndCrossPropertyErrorsAreCaught` rail 0/5 bị check chặn trước. Đổi 5/0 mới lộ short output U1.
+- `danglingWireStillFlagsLoosePin` kéo dây tới khoảng trống từ R1, số chân trên net vẫn là một, chỉ cảnh báo.
+
+### `core/src/test/java/circuitsim/core/EditingTest.java`
+
+- L18 · `final class EditingTest`
+- L19 · `private static Circuit twoResistors()`
+- L27 · `private static boolean connected(Circuit c, String a, int pa, String b, int pb)`
+- L33 · `void wireConnectsPins()`
+- L40 · `void movingAPartKeepsItsConnections()`
+- L53 · `void movingAPartAwayFromTouchingPinAddsAWire()`
+- L63 · `void rotatingKeepsConnections()`
+- L71 · `void crossingWiresDoNotConnect()`
+- L84 · `void deleteRemovesSelection()`
+- L92 · `void routeAddsElbowAndDropsCollinearPoints()`
+- L98 · `void componentEditsAreCopies()`
+- L106 · `void movingPinOffPassingWireDoesNotShortIt()`
+- L116 · `void movingPartKeepsTJunctionConnected()`
+- L129 · `void coRotatingTouchingPartsKeepsThemConnected()`
+- L138 · `void movingWireOverUnrelatedPinDoesNotShortIt()`
+- L150 · `void movingBentWireEndsKeepsCornerPinAndBranchConnected()`
+
+`twoResistors` tạo R1 tại x=0, R2 tại x=10 và dây x=4→10. `connected` dựng mới Connectivity rồi so net của hai chân.
+
+- `wireConnectsPins` chỉ R1.1 và R2.0 nối, hai đầu ngoài tách biệt.
+- `movingAPartKeepsItsConnections` dịch R2 (3,5), kiểm kết nối và từng đoạn trực giao.
+- `movingAPartAwayFromTouchingPinAddsAWire` tách chân trùng 2 ô, đòi còn nối điện qua cầu.
+- `rotatingKeepsConnections` R2 quay lên rotation 1, chân gốc vẫn nối.
+- `crossingWiresDoNotConnect` hai nội đoạn cắt tại (5,5) vẫn hai net. Thêm chữ T tại (2,5) tạo đúng một chấm và vẫn hai net.
+- `deleteRemovesSelection` xóa R1 và toàn bộ dây chọn, còn một part.
+- `routeAddsElbowAndDropsCollinearPoints` bỏ (2,0), giữ (5,0),(5,3), chèn (8,3) trước (8,6).
+- `componentEditsAreCopies` bản mới có 2k, bản cũ vẫn thiếu khóa.
+- `movingPinOffPassingWireDoesNotShortIt` chân nằm trên nội đoạn, dịch ngang 2 ô vẫn không nối. Bắt lỗi tạo cầu chỉ dựa vào contains.
+- `movingPartKeepsTJunctionConnected` dịch R1 xuống 2, kiểm cả R2 và R3 còn cùng net.
+- `coRotatingTouchingPartsKeepsThemConnected` hai chân chung gốc cũ có hai đích do quay quanh hai tâm, cần cầu giữa đích.
+- `movingWireOverUnrelatedPinDoesNotShortIt` R3 tại (7,0) ở giữa dây, kéo R1 không được cắt dây tại chân R3.
