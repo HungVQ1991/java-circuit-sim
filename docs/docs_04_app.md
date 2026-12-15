@@ -523,3 +523,56 @@ Stylesheet được gắn qua `stylesheets="@app.css"` ngay trên nút gốc c�
 | PalettePane → SchematicCanvas | PartDef.id, không phải tên hiển thị. beginPlace chỉ đổi công cụ. Click mới tạo Component bằng Edits.place. |
 | SchematicCanvas → Edits | Điểm và delta nguyên theo ô. Dây theo giá trị. move có thể tách chữ T, thêm cầu hoặc thay thứ tự dây. Không dùng lại wire index cũ. |
 | PropertiesPane → Document | Chuỗi raw hợp lệ, ID tra lại trước khi thay. PROPERTY bắt buộc làm mất hiệu lực phiên đã compile ngay cả khi revision khớp. |
+| Document → CircuitCompiler | check trên circuit sống chỉ chẩn đoán. compile trên copy tạo phiên, cảnh báo không chặn chạy. |
+| CompiledCircuit → UI | Dùng cùng snapshot và connectivity. Logic null là thiếu miền số, Z là trạng thái có thật. NaN thành —. switches chỉ có các ID cho phép toggle. |
+| SimulationException → ProblemCell | message, hint và culprit. Chuỗi mô tả node không nhất thiết là ID. Không suy ra lỗi ở một part cụ thể nếu chọn Problems không thấy phần tử. |
+
+**Ba chuỗi để kiểm tra khi sửa UI**
+
+1. Đang PAUSED ở revision 7, nhập 2k cho R1 rồi Enter. updateComponent giữ 7, listener PROPERTY reset đưa revision của sim về −1 và latest về null. Lần Run kế tiếp biên dịch lại dù doc vẫn ở 7. Nếu chỉ thấy số đo cũ, kiểm listener và đường ghi trực tiếp vào circuit.
+2. Đang RUNNING, click thân logic-switch không Shift. pressed chọn part, chưa thay mức. released không có delta gọi sim.toggle. Core xử lý sự kiện tới giờ hiện tại và latest thay đổi. Frame sau vẽ dây theo mức tổng hợp. Nếu click đúng chân thì bắt đầu dây. Với switch analog, hình có thể đổi trước số đo đến bước tiếp.
+3. Kéo R1 một ô rồi Escape. preview tăng revision và reset mô phỏng. cancelOperation preview bản cũ và chọn lại, hình trở về chỗ cũ nhưng revision vẫn tăng. Không có undo lịch sử mô phỏng. Chi phí mỗi delta gồm copy, Edits.move, listener check, có thể dựng lại Connectivity và nhiều lần redraw/rebuild.
+
+## 5. Trường hợp biên, lỗi và kiểm thử
+
+Chạy `./gradlew :app:test`. Hai lớp dưới không tạo Stage, không phát sự kiện chuột thật và không chạy timer.
+
+### `app/src/test/java/circuitsim/app/DocumentTest.java`
+
+- L16 · `final class DocumentTest`
+- L18 · `void loadResetsSelectionAndBumpsRevision()`
+- L38 · `void deleteDropsStaleSelection()`
+
+- `loadResetsSelectionAndBumpsRevision` đăng ký listener thu Change. edit đặt R1 rồi select và xác nhận singleSelectedPart. Lưu revision, xóa lịch sử thông báo, load mạch rỗng. Đòi danh sách component rỗng, hasSelection false, singleSelectedPart null, đúng một STRUCTURE và revision tăng. Nếu load gọi clearSelection công khai sẽ phát thêm SELECTION và làm sai assertion.
+- `deleteDropsStaleSelection` tạo rồi chọn R1. Xóa bằng doc.edit với Edits.delete, không gọi canvas.clearSelection. Sau edit phải không còn chọn và không có phần tử đơn. Điều này cô lập trách nhiệm dropStaleSelection trong Document.
+
+### `app/src/test/java/circuitsim/app/SymbolsTest.java`
+
+- L11 · `final class SymbolsTest`
+- L12 · `private static String caption(String type, String value)`
+- L19 · `void captionAddsTheUnitOnlyWhenNoneWasTyped()`
+
+`caption(type,value)` của test tạo Circuit mới, đặt part tại gốc, lấy mainValue, thay property trên bản sao và gọi Symbols.caption với NONE. Mỗi lần tạo lại mạch nên hậu tố ID luôn 1.
+
+`captionAddsTheUnitOnlyWhenNoneWasTyped` kiểm sáu trường hợp. Bốn chuỗi đã có đơn vị giữ nguyên cả chữ thường. Hai chuỗi chỉ có tiền tố cần bổ sung đơn vị.
+
+| Loại | Nhập | Kết quả chính xác | Lý do |
+|---|---|---|---|
+| capacitor | 10uf | `C1 10uf` | u là tiền tố, f là đơn vị |
+| dc-voltage | 5v | `V1 5v` | v đã là volt |
+| ac-voltage | 1khz | `V1 1khz` | mainValue là frequency |
+| resistor | 100ohms | `R1 100ohms` | nhận từ ohms |
+| resistor | 4.7k | `R1 4.7kΩ` | chỉ có kilo |
+| capacitor | 10f | `C1 10fF` | f đơn lẻ được parse thành femto |
+
+**Kiểm tra thủ công bổ sung, chưa được ba test trên xác nhận**
+
+| Thao tác | Dấu hiệu cần quan sát |
+|---|---|
+| Sửa một giá trị khi pause, sau đó Run | Không còn số đo của phiên cũ, thời gian chạy lại từ đầu. |
+| Giữ Space, kéo rồi nhả. Lặp bằng cách chỉ nhấn nhả. | Lần đầu chỉ pan, lần sau Run/Pause. Thử mất focus và nhập Space trong TextField. |
+| Kéo từ chân tới giữa một dây, rồi tạo hai dây chỉ cắt ở nội đoạn | Chữ T có chấm, giao cắt thuần không có chấm. Kiểm sau khi xoay và zoom. |
+| Chạy mạch có nhiều bước, stopTime không chia hết cho dt | Có thể vượt mốc dưới một bước trong trường hợp bước đều. 8 ms không bảo đảm toàn frame dưới 8 ms. |
+| Tạo lỗi khi chạy rồi chọn dòng lỗi | latest=null, giữ nhãn thời gian cũ, không đọc connectivity cũ cho số đo. Run tiếp buộc biên dịch lại. |
+| Xoay FF đủ bốn hướng, đổi zoom từ 0.25 đến 4 | Nhãn CLK và chân phải theo tọa độ registry, chữ không xoay ngược. Kiểm cả các vòng chân lẻ và vùng bắt chuột. |
+
