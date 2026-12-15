@@ -293,3 +293,23 @@ Không có rollback chung. Nếu analog ném lỗi sau một phần bước, đ�
 - L212 · `void nextEventTimeDiscardsCancelledClockWakes() throws Exception`
 
 Chạy `./gradlew :engine:test --tests circuitsim.engine.DigitalSimulatorTest`. `DELAY = 1e-9` s là hằng trong test, khác mặc định của registry.
+
+| Phương thức | Thiết lập, kết quả và lỗi có thể phát hiện |
+|---|---|
+| `gateTruthTables` | Theo thứ tự 00,01,10,11 cần AND 0001, OR 0111, XOR 0110 và NOT LOW thành HIGH. So symbol để bắt cả lỗi ánh xạ ký tự. |
+| `unknownsPropagateUnlessControlled` | LOW AND X ra LOW, HIGH AND X ra X, HIGH OR Z ra HIGH, HIGH XOR Z và NOT Z ra X. Kiểm thứ tự ưu tiên mức chi phối. |
+| `floatingInputGivesUnknownOutput` | Nguồn HIGH và net không driver vào AND. Sau 1 µs net trống vẫn Z, output X. |
+| `fullAdderTruthTable` | 8 net, X1=A⊕B, X2=X1⊕C, A1=AB, A2=X1·C, O1=A1∨A2. Mỗi vector tăng 1 µs. Net 4 theo parity bitCount và 7 theo bitCount ≥2, kiểm lan truyền qua nhiều tầng. |
+| `dFlipFlopCapturesOnRisingEdge` | D cao và clock thấp, tại 1 µs Q thấp. Tăng clock, tại 2 µs Q cao và Q̅ thấp. Hạ D không có cạnh, 3 µs Q vẫn cao. |
+| `jkFlipFlopToggles` | J=K=HIGH, 1 kHz. Cạnh 0.5 và 1.5 ms cho Q cao tại 0.6 và thấp tại 1.6 ms. |
+| `conflictingDriversGiveUnknown` | Hai LogicInput đối nghịch cùng net tại 0 phải ra X, tránh lỗi ghi đè theo thứ tự add. |
+| `ringOscillatorWithDelayRuns` | EN thấp 10 ns ép AND về LOW để khởi động vòng AND–NOT. Bật EN rồi chạy tới 100 ns. Assertion chỉ đòi net 0 đã biết, không đo chu kỳ. |
+| `zeroDelayLoopIsDetected` | Cùng vòng, cả hai delay 0. Sau ổn định ban đầu và bật EN, vượt giới hạn phải ném SimulationException, culprit A1 hoặc N1. |
+| `unconnectedFlipFlopOutputDoesNotCrashAndIsDefinedAtZero` | Q̅ nối −1 không đăng ký Driver, Q vẫn LOW lúc runUntil(0) dù FF có delay. |
+| `reducingGateDelayCancelsStaleEvent` | BUFFER 100 ns, bật tại 10 ns, đổi delay thành 5 ns và hạ tại 20 ns. Yêu cầu LOW hủy HIGH cũ hạn 110 ns. Tại 150 ns cần LOW, bật lại thì 170 ns cần HIGH. |
+| `startupDoesNotEmitSpuriousXGlitchOnDelayedGates` | Nguồn HIGH đi qua BUFFER và AND 10 ns. Chỉ kiểm BUFFER tại 15 ns và AND tại 25 ns đều HIGH. Không lấy mẫu mọi delta nên không chứng minh hoàn toàn vắng glitch. |
+| `liveClockFrequencyChangeReschedulesImmediately` | Chạy 0.01 Hz đến 1 ms rồi đổi 1 kHz kèm sim. Cạnh mới tại 1.5 ms thay cho 50 s, 1.6 ms đã HIGH. |
+| `nextEventTimeDiscardsCancelledClockWakes` | Tại 1 µs clock 1 kHz có lịch 0.5 ms, đổi 1 Hz phải peek ra 0.500001 s. Kiểm trực tiếp việc xóa wake. |
+
+**Khi điều tra vòng lặp**, ghi time, seq, output, scheduled, driven và value mỗi lô. Nếu time đứng yên nhưng seq tăng, kiểm cả wakeAt(t hiện tại) và đường phản hồi zero-delay. Nếu time tiến nhưng UI chậm, đo số cạnh trong mỗi bước và số lần removeIf. Bộ test chưa kiểm ngưỡng chính xác 1000/1001, NaN trong runUntil, setDelay đơn độc, hai cạnh gần nhau hoặc đồng hồ sau lỗi liên miền.
+
