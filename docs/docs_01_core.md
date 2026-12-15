@@ -493,3 +493,38 @@ Chạy từ gốc dự án bằng `./gradlew :core:test`. Các mục dưới di�
 - `movingPartKeepsTJunctionConnected` dịch R1 xuống 2, kiểm cả R2 và R3 còn cùng net.
 - `coRotatingTouchingPartsKeepsThemConnected` hai chân chung gốc cũ có hai đích do quay quanh hai tâm, cần cầu giữa đích.
 - `movingWireOverUnrelatedPinDoesNotShortIt` R3 tại (7,0) ở giữa dây, kéo R1 không được cắt dây tại chân R3.
+- `movingBentWireEndsKeepsCornerPinAndBranchConnected` kéo đồng thời hai đầu xuống 2. Góc (7,0) phải neo ở R3.1 dù hai delta bằng nhau.
+
+### `core/src/test/java/circuitsim/core/LiveBehaviourTest.java`
+
+- L20 · `final class LiveBehaviourTest`
+- L21 · `private int row`
+- L23 · `private void connect(Circuit c, Component a, int pa, Component b, int pb)`
+- L30 · `private static CompiledCircuit compile(Circuit c)`
+- L37 · `void everyLedColourLightsNearItsForwardVoltage() throws Exception`
+- L63 · `void togglingAnOpenSwitchKeepsReadingsConsistentUntilTheNextStep() throws Exception`
+- L84 · `void togglingALogicSwitchDrivesItsWireImmediately() throws Exception`
+
+`connect` lấy chân thật, tăng row rồi đi vòng ở $y=-10\,row$ để tách tuyến. `compile` assert ok và dùng problems làm thông tin thất bại.
+
+- `everyLedColourLightsNearItsForwardVoltage` lần lượt nối 5 V, 220 Ω và từng LED. Sau một step cần $I>5$ mA, $|V_d-V_f|\le0.15$ V và sai lệch so với $(5-V_d)/220$ trong $10^{-4}$ A.
+- `togglingAnOpenSwitchKeepsReadingsConsistentUntilTheNextStep` sau toggle cờ đã true nhưng dòng cũ dưới 1 µA. Step sau đạt 5 mA với dung sai 1 µA.
+- `togglingALogicSwitchDrivesItsWireImmediately` từ LOW sang HIGH và cờ true ngay sau toggle, không cần bước tiếp.
+
+### `core/src/test/java/circuitsim/core/ValuesTest.java`
+
+- L15 · `final class ValuesTest`
+- L17 · `void detectsWhetherAUnitWasTyped()`
+- L27 · `void parsesEngineeringSuffixes()`
+- L48 · `void rejectsInvalidInputWithMessage()`
+- L56 · `void propertyRules()`
+- L67 · `void formatsReadably()`
+
+- `detectsWhetherAUnitWasTyped` phân biệt 10uf, 1F, 47 Ω với 10f, 2meg, chuỗi lỗi và null. Tránh UI thêm đơn vị hai lần.
+- `parsesEngineeringSuffixes` kiểm m/M, meg, 4.7k, 100nF, kHz, số âm, số mũ, cả hai dấu ohm, μF, uf, v, ma và ohm.
+- `rejectsInvalidInputWithMessage` 4.7x phải gợi ý 4.7k. Chuỗi rỗng và k thiếu số phải ném lỗi.
+- `propertyRules` R cho phép 4.7k, từ chối 0, −1k, abc, null. CHOICE nhận red có khoảng trắng.
+- `formatsReadably` kiểm 4.70 kΩ, −12.0 mA, 100 µF, 0 có/không đơn vị, NaN và vô cực. 999.6 Ω và 0.9996 V phải đổi bậc trước khi làm tròn.
+
+**Khoảng trống kiểm thử.** Nên kiểm riêng duplicate ID, hai output cùng ID, mảng trả về bị sửa, wire trùng giá trị và thay đổi thứ tự dây sau khi biên dịch. Các test trên không đảm bảo bảo toàn mọi topology khi đường mới đi ngang đỉnh của mạch khác.
+
