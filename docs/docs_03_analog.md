@@ -313,3 +313,162 @@ $$
 
 `reset` xóa vdLast, crossings, snaps. Iteration 0 đặt vdLast bằng điện áp thử và xóa hai bộ đếm. Ở mỗi lượt, chỉ khi $(v_{\rm Last}-c)(v-c)<0$ và $|v-v_{\rm Last}|>4b$ mới tăng crossings. Từ lần thứ hai nếu snaps<3, kéo điểm stamp về c, tăng snaps, markLimited. Nếu nhánh đó không chạy và crossings>6, thay đổi từ vdLast theo dấu của hiệu với độ lớn $\max(4b,0.25|v_{\rm Last}-c|)$ rồi markLimited. Lưu điểm đã sửa làm vdLast. Mục tiêu là thoát tình trạng hai tiếp tuyến bão hòa luân phiên, đồng thời cho phép lần chuyển rail đầu của phản hồi dương.
 
+### `engine/src/main/java/circuitsim/engine/analog/LuSolver.java`
+
+- L3 · `final class LuSolver`
+- L4 · `static final class SingularException extends Exception`
+- L5 · `final int column`
+- L7 · `SingularException(int column)`
+- L13 · `private LuSolver()`
+- L15 · `static void solve(double[][] a, double[] b) throws SingularException`
+
+Lớp nội bộ chỉ có `solve` tĩnh. `SingularException` giữ column final, gọi super(null,null,false,false) để tắt suppression và stack trace. Tên column có thể chứa **chỉ số hàng** nếu lỗi phát hiện khi quét ban đầu.
+
+1. Đặt m=b.length. Tính $s_r=\max_j|a_{rj}|$ trên ma trận đầu. Hệ số không hữu hạn hoặc hàng toàn 0 gây SingularException(r). Không kiểm tra b tại đây.
+2. Với cột k, chọn $p=\arg\max_{r\ge k}|a_{rk}|/s_r$ bằng so sánh lớn hơn nghiêm ngặt, hòa thì giữ hàng trước. Tỉ lệ tốt nhất phải **lớn hơn** $10^{-15}$. Đổi đồng thời tham chiếu hai hàng, hai phần tử b và hai scale. Scale đi theo hàng gốc, không tính lại sau mỗi lần khử.
+3. Kiểm pivot hữu hạn và khác 0. Tính inv=1/pivot, $f=a_{rk}\,\mathrm{inv}$. Nếu f=0 bỏ qua. Nếu khác, đặt $a_{rk}=0$, trừ $f a_{kj}$ cho các cột j>k và trừ $f b_k$ khỏi $b_r$.
+4. Thế lùi $b_r\gets(b_r-\sum_{j>r}a_{rj}b_j)/a_{rr}$ từ m−1 về 0. b chính là nghiệm. Đây là khử Gauss với chọn trụ từng phần có chuẩn hóa, tương đương áp dụng $PA=LU$ và thế tiến đồng thời. Không giữ các hệ số L để giải lại RHS khác.
+
+Ví dụ hàng [1,1000] có pivot tuyệt đối 1 nhưng tỉ lệ 0.001, hàng [0.5,1] có tỉ lệ 0.5 nên được chọn trước. Chi phí ma trận đặc $O(m^2)$ bộ nhớ, $O(m^3)$ thời gian mỗi lần giải. Chụp cả a và b trước solve để kiểm $Ax-b$ độc lập.
+
+### `engine/src/main/java/circuitsim/engine/analog/AnalogSolver.java`
+
+- L9 · `public final class AnalogSolver`
+- L10 · `static final double GMIN = 1e-12`
+- L11 · `private static final int MAX_ITERATIONS = 150`
+- L12 · `private static final int MAX_HALVINGS = 12`
+- L14 · `private final List<AnalogElement> elements`
+- L15 · `private final String[] nodeNames`
+- L16 · `private final Mna mna`
+- L17 · `private final AnalogState st`
+- L18 · `private final boolean nonlinear`
+- L19 · `private int worstRow = -1`
+- L21 · `public AnalogSolver(List<AnalogElement> elements, String[] nodeNames)`
+- L40 · `public void reset()`
+- L48 · `public double time()`
+- L50 · `public int nodeCount()`
+- L52 · `public double voltage(int node)`
+- L54 · `public double current(AnalogElement e)`
+- L64 · `public void solveDc() throws SimulationException`
+- L82 · `public void advance(double dt) throws SimulationException`
+- L87 · `private void advanceSegment(double dt, int depth) throws SimulationException`
+- L96 · `private boolean tryStep(double dt) throws SimulationException`
+- L120 · `private void accept()`
+- L125 · `private SimulationException lastFailure`
+- L127 · `private boolean newton(boolean allowRetry) throws SimulationException`
+- L176 · `private SimulationException convergenceError(String where)`
+- L184 · `private String unknownName(int row)`
+
+**Khởi tạo và đọc.** Constructor sao list, clone tên, tính N, gán branch liên tiếp cho từng element có branchCount>0 và OR các isNonlinear. Tạo Mna, AnalogState rồi reset. `reset` fill x,prev bằng 0, đặt time=0, dc=true và gọi reset từng element. Không xóa riêng dt, iteration, worstRow, limited hay lastFailure ở đây. `time` trả st.time, `nodeCount` có cả đất. `voltage` đọc prev với ngoại lệ node 0 luôn 0. `current` lưu x, trỏ x sang prev trong try, trả e.current rồi khôi phục trong finally. Không kiểm e có thuộc solver.
+
+**Vòng newton(allowRetry).** Đặt lastFailure=null. Nếu tuyến tính chỉ một lượt, nếu có phần tử phi tuyến tối đa `MAX_ITERATIONS = 150`.
+
+1. Ghi iteration từ 0, clear ma trận, cộng `GMIN = 1e-12` vào đúng N đường chéo node, không cộng vào branch. Xóa limited rồi gọi stamp theo thứ tự danh sách.
+2. Clone mna.b thành rhs, gọi LuSolver.solve(mna.a,rhs). Hệ được xây cho nghiệm kế tiếp trực tiếp. Với $F(x)=0$, dạng Newton tương đương $J(x_k)x_{k+1}=J(x_k)x_k-F(x_k)$ khi không dùng giới hạn điểm stamp.
+3. Kiểm hữu hạn từng nghiệm. Với nghiệm cũ $x_i$ và mới $y_i$ tính
+
+$$
+T_i=10^{-6}\max(|y_i|,|x_i|)+
+\begin{cases}10^{-9}& i<N\\10^{-12}&i\ge N,\end{cases}
+\quad E=\max_i\frac{|y_i-x_i|}{T_i}.
+$$
+
+4. Thay st.x bằng rhs. Tuyến tính trả true ngay. Phi tuyến cần iter>0, $E\le1$ và limited=false. Lưu worstRow theo tỉ lệ lớn nhất khi chưa đạt. Nếu tất cả sai lệch 0 thì worst có thể là −1. Hết lượt trả false. Đây là kiểm thay đổi giữa hai nghiệm, không có ngưỡng residual độc lập.
+
+| Tình huống | Phản ứng |
+|---|---|
+| LU singular hoặc rhs không hữu hạn, mạch tuyến tính | Ném SimulationException ngay cả khi allowRetry=true |
+| Phi tuyến, allowRetry=false và iter=0, cùng lỗi | Ném ngay, bỏ qua source stepping |
+| Phi tuyến còn lại, cùng lỗi | Lưu lastFailure và trả false |
+| Hết vòng không hội tụ | Trả false, dùng convergenceError nếu không có lastFailure |
+
+**DC.** `solveDc` đặt dc=true, dt=0, x=prev.clone(), sourceScale=1 và gọi newton(false). Nếu trả false, đặt x bằng vector 0 và thử newton(true) tại $k/10$ với k=1…10. Dùng nghiệm mức trước làm đoán mức sau, dừng ở mức lỗi đầu tiên, trả sourceScale về 1. Chỉ VoltageSource trong các lớp hiện có nhân hệ số này. Nếu vẫn thất bại ném lastFailure hoặc convergenceError. Thành công mới gọi `accept` một lần. Không tự đưa time về 0.
+
+**Quá độ.** `advance` yêu cầu dt hữu hạn dương, gọi `advanceSegment(dt,0)`. `tryStep` lưu time,dt,dc trước đó, chuyển sang dc=false, đưa thời gian tới cuối khoảng, đặt dt mới và clone prev vào x. Chạy newton(true), thành công thì accept, đánh dấu accepted. finally khôi phục ba trường đã lưu nếu chưa accepted. x tạm và trạng thái giới hạn của linh kiện không được sao lưu toàn bộ. `accept` clone x vào prev trước khi gọi từng e.accept.
+
+Nếu tryStep trả false, ở độ sâu dưới `MAX_HALVINGS = 12` giải đệ quy hai nửa liên tiếp. Độ sâu 12 vẫn thử trước khi báo lỗi. Khoảng nhỏ nhất theo lý thuyết là $dt/4096$, tối đa 4096 lá thành công. Đây là chia để đạt hội tụ, không phải điều khiển sai số cắt cụt. Nếu nửa đầu thành công và nửa sau thất bại, nửa đầu **vẫn được chấp nhận**. Nếu tryStep ném trực tiếp thì không vào nhánh chia.
+
+`unknownName` chuyển hàng node thành chuỗi node kèm nodeNames[row+1]. Hàng còn lại trừ N rồi dò khoảng branch của từng element, nếu không tìm thấy dùng branch k. `convergenceError` dùng worstRow hoặc the circuit, kèm gợi ý giảm bước, thêm điện trở nối tiếp hay kiểm tra hồi tiếp. Thời gian thất bại in Locale.ROOT với %.4g s. Lỗi singular gợi ý vòng nguồn hoặc cuộn cảm, lỗi số không hữu hạn gợi ý tham số cực trị.
+
+### `engine/src/main/java/circuitsim/engine/SimulationException.java`
+
+- L3 · `public final class SimulationException extends Exception`
+- L4 · `private final String hint`
+- L5 · `private final String culprit`
+- L7 · `public SimulationException(String message, String hint, String culprit)`
+- L13 · `public String hint()`
+- L15 · `public String culprit()`
+
+Constructor chuyển message cho Exception, lưu hint và culprit final, không ép khác null. `hint` trả hướng dẫn và `culprit` trả vị trí nghi ngờ. Digital có thể dùng tên cổng. Analog có thể trả node N1 thay vì ID component. UI đưa chuỗi này vào danh sách ID nếu khác null nên không phải lỗi nào cũng chọn được ký hiệu.
+
+## 4. Hợp đồng bàn giao
+
+- Core phải cung cấp names[0] cho đất và đủ tên cho mọi node dương. Đảm bảo chỉ số hợp lệ trước constructor. Cần phân biệt số net hình học và node Engine. Nhiều net đất rời đều thành 0.
+- Core kiểm vòng nguồn áp, ammeter và output opamp. Cuộn cảm không có cờ sourceLike dù stamp DC là ngắn mạch. GMIN không xử lý được hai ràng buộc nguồn phụ thuộc tuyến tính. Giữ nhánh phát hiện singular ngay cả khi compiler báo ok.
+- `Simulator.solveOperatingPoint` ổn định digital trước DC. `Simulator.step` gọi advance rồi mới lấy time để chạy digital. `SimulationController` khi Run lấy snapshot sau reset và bước trực tiếp, vì vậy cần test cả chuỗi có và không có solveDc.
+- Binding giữ instance dùng đo. `CompiledCircuit.toggle` chỉ thay closed của Switch, `snapshot` trước step kế tiếp vẫn dùng solvedClosed. Không đổi tên hay thứ tự chân nếu chưa đồng bộ Parts, phép đo và test.
+- Khi thêm phần tử động, xác định chiều dòng, số branch, stamp DC, stamp quá độ, dữ liệu chỉ ghi sau accept và ý nghĩa current sau reset. Kiểm với một chân nối đất và cả hai chân khác đất để phát hiện sai dấu.
+
+## 5. Trường hợp biên, lỗi và kiểm thử
+
+### `engine/src/test/java/circuitsim/engine/AnalogSolverTest.java`
+
+- L21 · `final class AnalogSolverTest`
+- L22 · `private static String[] names(int n)`
+- L28 · `private static AnalogSolver solver(int nodes, AnalogElement... e)`
+- L32 · `private static void assertWithin1Percent(double expected, double actual)`
+- L37 · `void voltageDivider() throws Exception`
+- L49 · `void rcChargeMatchesExponential() throws Exception`
+- L61 · `void capacitorInitialVoltageDischarges() throws Exception`
+- L69 · `void rlCurrentRise() throws Exception`
+- L79 · `void seriesRlcStepResponse() throws Exception`
+- L97 · `void inductorIsShortInDc() throws Exception`
+- L106 · `void diodeForwardBiasSatisfiesKvl() throws Exception`
+- L119 · `void halfWaveRectifierBlocksNegativeHalf() throws Exception`
+- L134 · `void nonInvertingAmplifier() throws Exception`
+- L143 · `void invertingAmplifierTransient() throws Exception`
+- L155 · `void opAmpSaturatesAtRails() throws Exception`
+- L164 · `void switchOpensAndCloses() throws Exception`
+- L176 · `void voltageSourceLoopIsReported()`
+- L186 · `void opAmpRecoversFromSaturation() throws Exception`
+- L198 · `void diodeReverseBiasCurrentAndOpenSwitchHighDynamicRange() throws Exception`
+- L215 · `void inductorReportsInitialCurrentAtReset()`
+- L222 · `void positiveFeedbackSchmittTriggerSwitchesCleanly() throws Exception`
+- L240 · `void failedLinearStepDoesNotAdvanceSolverTime()`
+
+Chạy `./gradlew :engine:test --tests circuitsim.engine.AnalogSolverTest`. `names(n)` tạo GND,N1… tới N(n−1). `solver` nhận số node **kể cả đất** và List.of các element. `assertWithin1Percent` dùng dung sai tuyệt đối $0.01|expected|+10^{-9}$. Các ngưỡng riêng ghi dưới đây thay cho helper này.
+
+**Mạch tuyến tính và điều kiện đầu**
+
+1. `voltageDivider` dùng ma trận ví dụ ở Mna, so điện áp node 2, dòng R1 dương và dòng V1 âm. Bắt đảo hướng branch.
+2. `rcChargeMatchesExponential` R=1 kΩ, C=1 µF, $\tau=1$ ms, $dt=\tau/100$. Sau mỗi 50 trong 300 bước so với $5(1-e^{-t/\tau})$. Bỏ GMIN, nghiệm BE là $5[1-(1+dt/\tau)^{-k}]$, giải thích sai lệch nhỏ.
+3. `capacitorInitialVoltageDischarges` cùng RC, ban đầu 5 V, sau 100 bước 10 µs kỳ vọng $5/e$ V. Nếu vô tình giải DC trước sẽ mất điện áp đầu.
+4. `rlCurrentRise` R=100 Ω, L=10 mH, $\tau=L/R=100$ µs. 200 bước $\tau/100$ với nguồn 1 V cho $0.01(1-e^{-2})$ A. Bắt sai dấu RHS của inductor.
+5. `seriesRlcStepResponse` R=10 Ω, L=1 mH, C=1 µF, nguồn 1 V. Chạy 3000 bước $10^{-7}$ s, mỗi 250 bước so điện áp tụ với dung sai tuyệt đối 0.01 V. Từ $LCv''+RCv'+v=1$ có $\alpha=R/(2L)$, $\omega_0=1/\sqrt{LC}$, $\omega_d=\sqrt{\omega_0^2-\alpha^2}$ và
+
+$$
+v(t)=1-e^{-\alpha t}\left(\cos\omega_d t+\frac{\alpha}{\omega_d}\sin\omega_d t\right).
+$$
+
+6. `inductorIsShortInDc` nguồn 2 V qua L và 100 Ω cho 20 mA. Nếu bỏ hẳn branch DC sẽ làm hở mạch.
+7. `inductorReportsInitialCurrentAtReset` đọc 0.25 A với dung sai $10^{-12}$ ngay sau dựng solver, khi vector prev đang bằng 0.
+
+**Phi tuyến và dải động**
+
+8. `diodeForwardBiasSatisfiesKvl` 5 V, diode $I_s=10^{-14}$ A, n=1 và 1 kΩ. So $5-V_o$ với $0.025852\ln(1+V_o/(1000I_s))$, đồng thời buộc $0.6<V_d<0.75$ V.
+9. `halfWaveRectifierBlocksNegativeHalf` nguồn sin 5 V, 50 Hz. 2000 bước 10 µs phủ một chu kỳ. Đỉnh phải khớp 5 V trừ áp diode tính từ chính dòng đỉnh tải 1 kΩ, đáy lớn hơn −1 mV.
+10. `nonInvertingAmplifier` gain $10^5$, rail ±15 V, hai R 10 kΩ. Với 0.5 V cần $0.5(1+R_f/R_g)=1$ V. Kiểm thứ tự chân +,−.
+11. `invertingAmplifierTransient` sin 1 kHz biên độ 1 V, $R_i=1$ kΩ, $R_f=4.7$ kΩ. So từng bước trong 100 bước 10 µs với $-4.7\sin(2\pi1000t)$, dung sai 0.047 V. Kiểm cả pha lấy mẫu.
+12. `opAmpSaturatesAtRails` input 1 V, rail 0…5 V và tải 10 kΩ, cần gần 5 V. Ca này chỉ kiểm rail trên.
+13. `switchOpensAndCloses` 5 V qua switch và 1 kΩ, DC mở cho gần 0 trong 1 mV. Đóng và advance 1 µs phải gần 5 V.
+14. `opAmpRecoversFromSaturation` khuếch đại không đảo hệ số 2, 10 V vào bị chặn ở 15 V. Thay waveform bằng 1 V, bước 10 µs phải về 2 V. Phát hiện tiếp tuyến bị kẹt ở rail.
+15. `diodeReverseBiasCurrentAndOpenSwitchHighDynamicRange` ở −10 V đòi $I_D=I_R+I_S$ trong $10^{-15}$ A. GMIN node gây sai khác nhỏ ở node này. Mạch thứ hai 5 V có tải 10 Ω và nhánh mở 1 GΩ, đòi node 2 >3.5 V để bắt lỗi điều kiện số.
+16. `positiveFeedbackSchmittTriggerSwitchesCleanly` nguồn sin 3 V, 100 Hz, R vào 10 kΩ, hồi tiếp 90 kΩ và tải 10 kΩ. $V_+\approx(9V_{in}+V_o)/10$, ngưỡng xấp xỉ ±1.667 V. Sau DC và 200 bước 50 µs, max>14.5 và min<−14.5 V. Chỉ kiểm cực trị, không đếm số lần chuyển.
+
+**Lỗi**
+
+17. `voltageSourceLoopIsReported` hai nguồn 5 V và 3 V cùng node khiến hàng ràng buộc phụ thuộc. solveDc phải ném lỗi có cannot be solved và hint chứa loop.
+18. `failedLinearStepDoesNotAdvanceSolverTime` cùng cấu hình, advance 1 ms phải ném lỗi và giữ time đúng 0. Không suy rộng thành rollback toàn bộ cây chia bước.
+
+Chưa có assertion trực tiếp cho pivot đúng ngưỡng, source stepping đủ mười mức, diode đúng $z=40$, trạng thái sau lỗi ở nửa bước thứ hai hay số lần snap. Khi tái hiện lỗi, ghi lần lượt time/dt/depth, sourceScale, iteration, limited, worstRow và bản sao ma trận trước LU.
+
