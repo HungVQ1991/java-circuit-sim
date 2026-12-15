@@ -423,3 +423,52 @@ Constructor chuyển message cho Exception, lưu hint và culprit final, không 
 - L69 · `void rlCurrentRise() throws Exception`
 - L79 · `void seriesRlcStepResponse() throws Exception`
 - L97 · `void inductorIsShortInDc() throws Exception`
+- L106 · `void diodeForwardBiasSatisfiesKvl() throws Exception`
+- L119 · `void halfWaveRectifierBlocksNegativeHalf() throws Exception`
+- L134 · `void nonInvertingAmplifier() throws Exception`
+- L143 · `void invertingAmplifierTransient() throws Exception`
+- L155 · `void opAmpSaturatesAtRails() throws Exception`
+- L164 · `void switchOpensAndCloses() throws Exception`
+- L176 · `void voltageSourceLoopIsReported()`
+- L186 · `void opAmpRecoversFromSaturation() throws Exception`
+- L198 · `void diodeReverseBiasCurrentAndOpenSwitchHighDynamicRange() throws Exception`
+- L215 · `void inductorReportsInitialCurrentAtReset()`
+- L222 · `void positiveFeedbackSchmittTriggerSwitchesCleanly() throws Exception`
+- L240 · `void failedLinearStepDoesNotAdvanceSolverTime()`
+
+Chạy `./gradlew :engine:test --tests circuitsim.engine.AnalogSolverTest`. `names(n)` tạo GND,N1… tới N(n−1). `solver` nhận số node **kể cả đất** và List.of các element. `assertWithin1Percent` dùng dung sai tuyệt đối $0.01|expected|+10^{-9}$. Các ngưỡng riêng ghi dưới đây thay cho helper này.
+
+**Mạch tuyến tính và điều kiện đầu**
+
+1. `voltageDivider` dùng ma trận ví dụ ở Mna, so điện áp node 2, dòng R1 dương và dòng V1 âm. Bắt đảo hướng branch.
+2. `rcChargeMatchesExponential` R=1 kΩ, C=1 µF, $\tau=1$ ms, $dt=\tau/100$. Sau mỗi 50 trong 300 bước so với $5(1-e^{-t/\tau})$. Bỏ GMIN, nghiệm BE là $5[1-(1+dt/\tau)^{-k}]$, giải thích sai lệch nhỏ.
+3. `capacitorInitialVoltageDischarges` cùng RC, ban đầu 5 V, sau 100 bước 10 µs kỳ vọng $5/e$ V. Nếu vô tình giải DC trước sẽ mất điện áp đầu.
+4. `rlCurrentRise` R=100 Ω, L=10 mH, $\tau=L/R=100$ µs. 200 bước $\tau/100$ với nguồn 1 V cho $0.01(1-e^{-2})$ A. Bắt sai dấu RHS của inductor.
+5. `seriesRlcStepResponse` R=10 Ω, L=1 mH, C=1 µF, nguồn 1 V. Chạy 3000 bước $10^{-7}$ s, mỗi 250 bước so điện áp tụ với dung sai tuyệt đối 0.01 V. Từ $LCv''+RCv'+v=1$ có $\alpha=R/(2L)$, $\omega_0=1/\sqrt{LC}$, $\omega_d=\sqrt{\omega_0^2-\alpha^2}$ và
+
+$$
+v(t)=1-e^{-\alpha t}\left(\cos\omega_d t+\frac{\alpha}{\omega_d}\sin\omega_d t\right).
+$$
+
+6. `inductorIsShortInDc` nguồn 2 V qua L và 100 Ω cho 20 mA. Nếu bỏ hẳn branch DC sẽ làm hở mạch.
+7. `inductorReportsInitialCurrentAtReset` đọc 0.25 A với dung sai $10^{-12}$ ngay sau dựng solver, khi vector prev đang bằng 0.
+
+**Phi tuyến và dải động**
+
+8. `diodeForwardBiasSatisfiesKvl` 5 V, diode $I_s=10^{-14}$ A, n=1 và 1 kΩ. So $5-V_o$ với $0.025852\ln(1+V_o/(1000I_s))$, đồng thời buộc $0.6<V_d<0.75$ V.
+9. `halfWaveRectifierBlocksNegativeHalf` nguồn sin 5 V, 50 Hz. 2000 bước 10 µs phủ một chu kỳ. Đỉnh phải khớp 5 V trừ áp diode tính từ chính dòng đỉnh tải 1 kΩ, đáy lớn hơn −1 mV.
+10. `nonInvertingAmplifier` gain $10^5$, rail ±15 V, hai R 10 kΩ. Với 0.5 V cần $0.5(1+R_f/R_g)=1$ V. Kiểm thứ tự chân +,−.
+11. `invertingAmplifierTransient` sin 1 kHz biên độ 1 V, $R_i=1$ kΩ, $R_f=4.7$ kΩ. So từng bước trong 100 bước 10 µs với $-4.7\sin(2\pi1000t)$, dung sai 0.047 V. Kiểm cả pha lấy mẫu.
+12. `opAmpSaturatesAtRails` input 1 V, rail 0…5 V và tải 10 kΩ, cần gần 5 V. Ca này chỉ kiểm rail trên.
+13. `switchOpensAndCloses` 5 V qua switch và 1 kΩ, DC mở cho gần 0 trong 1 mV. Đóng và advance 1 µs phải gần 5 V.
+14. `opAmpRecoversFromSaturation` khuếch đại không đảo hệ số 2, 10 V vào bị chặn ở 15 V. Thay waveform bằng 1 V, bước 10 µs phải về 2 V. Phát hiện tiếp tuyến bị kẹt ở rail.
+15. `diodeReverseBiasCurrentAndOpenSwitchHighDynamicRange` ở −10 V đòi $I_D=I_R+I_S$ trong $10^{-15}$ A. GMIN node gây sai khác nhỏ ở node này. Mạch thứ hai 5 V có tải 10 Ω và nhánh mở 1 GΩ, đòi node 2 >3.5 V để bắt lỗi điều kiện số.
+16. `positiveFeedbackSchmittTriggerSwitchesCleanly` nguồn sin 3 V, 100 Hz, R vào 10 kΩ, hồi tiếp 90 kΩ và tải 10 kΩ. $V_+\approx(9V_{in}+V_o)/10$, ngưỡng xấp xỉ ±1.667 V. Sau DC và 200 bước 50 µs, max>14.5 và min<−14.5 V. Chỉ kiểm cực trị, không đếm số lần chuyển.
+
+**Lỗi**
+
+17. `voltageSourceLoopIsReported` hai nguồn 5 V và 3 V cùng node khiến hàng ràng buộc phụ thuộc. solveDc phải ném lỗi có cannot be solved và hint chứa loop.
+18. `failedLinearStepDoesNotAdvanceSolverTime` cùng cấu hình, advance 1 ms phải ném lỗi và giữ time đúng 0. Không suy rộng thành rollback toàn bộ cây chia bước.
+
+Chưa có assertion trực tiếp cho pivot đúng ngưỡng, source stepping đủ mười mức, diode đúng $z=40$, trạng thái sau lỗi ở nửa bước thứ hai hay số lần snap. Khi tái hiện lỗi, ghi lần lượt time/dt/depth, sourceScale, iteration, limited, worstRow và bản sao ma trận trước LU.
+
