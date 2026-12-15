@@ -368,3 +368,163 @@ Với V đỉnh, kiểm tra mỗi đỉnh với tất cả các đoạn có th�
 
 **Pha analyse.** Theo đúng thứ tự dừng của Run:
 
+1. Mạch không có component trả lỗi ngay. Ghi nhận trùng ID, bỏ qua type lạ sau khi báo lỗi. Kiểm từng property khai báo kể cả khi dùng mặc định. Bỏ qua khóa thừa. Nếu không lỗi riêng mới xét cặp rail. Thu các part biết loại. Có bất cứ lỗi nào ở đây sẽ bỏ qua toàn bộ topology.
+2. Dựng con. Trên từng net ghi isAnalog, isDigital, isGround, hasNonGroundAnalog (loại cả ground và voltage-probe), netParts và netDrivers là tập ID. Chung hai miền là lỗi. Nhiều DIGITAL_OUT thuộc nhiều ID là warning. Hai output cùng ID không làm tăng kích thước tập.
+3. Khởi tạo hai mảng ánh xạ −1. Mọi net ground analog quy về node 0 dù hình học rời nhau. `anyGround` chỉ bật khi cùng net có chân analog thực ngoài probe và ground. Analog còn lại cấp ++analogCount từ 1 và bật anyAnalog. Digital cấp digitalCount++ từ 0. Dây trống giữ cả hai −1. anyAnalog mà thiếu anyGround báo lỗi. Nếu không có node analog dương, không net số và toàn ground/probe thì báo nothing active.
+4. Mỗi chân lẻ trừ DIGITAL_OUT nhận warning. Đến đây nếu có ERROR thì dừng. Các lần kiểm tra lại sau sửa có thể phát hiện thêm lỗi.
+5. `loopSet` gồm node 0 đến analogCount. Với opamp, coi output chân 2 như cạnh tới ground. Output bằng 0 là short, cùng gốc với 0 là loop. Với sourceLike, hai chân cùng node là short, khác node nhưng cùng gốc là loop. Nếu hợp lệ thì union. Kiểm theo thứ tự nên thường ID thứ hai bị đánh dấu. `find` cũng nén đường bằng ông. Vòng này chỉ xét ràng buộc nguồn lý tưởng.
+6. `dcSet` khởi tạo độc lập. Trong mỗi hàng dcPaths, −2 là sentinel chưa có first, pin âm quy về ground, bỏ qua node âm, ghép tất cả node với first. Khi anyGround, cảnh báo floating cho node dương khác gốc 0 và net có hơn một chân. `nodeName` trả N kèm số. Cảnh báo chỉ dựa trên đường dẫn khai báo, không chứng minh ma trận khả nghịch.
+
+**Pha build.** Với từng part, tạo lớp con ẩn danh của PropertyReader. `node` ép số âm lên 0 bằng max, `net` trả thẳng ánh xạ số. Dùng nhầm miền có thể biến chân thành ground hoặc −1. Hai add append vào hai danh sách. Lưu binding theo ID. Bắt IllegalArgumentException từ builder đầu tiên, thêm Problem rồi trả null. Lỗi khi tạo solver ngoài khối này có thể truyền ra ngoài. Có node dương hoặc analog element thì tạo AnalogSolver với names[0]=ground, kế tiếp N1… Có net số hoặc digital element thì tạo DigitalSimulator rồi add lần lượt. Simulator nhận hai tham chiếu có thể null và tự reset. Trả CompiledCircuit cùng settings tại lúc build.
+
+### `core/src/main/java/circuitsim/core/netlist/CompiledCircuit.java`
+
+- L15 · `public final class CompiledCircuit`
+- L16 · `private final Simulator simulator`
+- L17 · `private final Connectivity connectivity`
+- L18 · `private final int[] analogNode`
+- L19 · `private final int[] digitalNet`
+- L20 · `private final Map<String, Binding> bindings`
+- L21 · `private final SimulationSettings settings`
+- L23 · `CompiledCircuit(Simulator simulator, Connectivity connectivity, int[] analogNode, int[] digitalNet, Map<String, Binding> bindings, SimulationSettings settings)`
+- L33 · `public Simulator simulator()`
+- L35 · `public Connectivity connectivity()`
+- L37 · `public SimulationSettings settings()`
+- L39 · `public double time()`
+- L41 · `public String netName(int net)`
+- L48 · `public boolean isAnalog(int net)`
+- L50 · `public void reset()`
+- L52 · `public void solveOperatingPoint() throws SimulationException`
+- L54 · `public void step() throws SimulationException`
+- L56 · `public boolean isToggleable(String componentId)`
+- L61 · `public void toggle(String componentId) throws SimulationException`
+- L68 · `public Snapshot snapshot()`
+
+Constructor nội bộ giữ nguyên mảng ánh xạ, con, settings và simulator, sao map bindings nông. Các getter trả chính các tham chiếu tương ứng. `time` ủy quyền simulator. `netName` lần lượt trả ground, Nn, logic net k (k là chỉ số số cộng 1) hoặc unconnected. `isAnalog` bao gồm ground. `reset` đặt lại Engine. `solveOperatingPoint` ổn định số rồi giải DC. `step` dùng đúng timeStep. App tự quyết định tốc độ và dừng.
+
+`isToggleable` đòi binding tồn tại và cho phép. `toggle` bỏ qua ID không phù hợp. Sau khi đảo trạng thái, nếu tồn tại digital thì gọi runUntil ngay tại thời gian hiện hành, kể cả khi vừa đổi switch analog. Không giải lại analog ở đây. `snapshot` duyệt net hình học, ghi ground 0, node dương lấy voltage, miền khác NaN. Chỉ net số nhận Logic, còn lại null. Duyệt bindings để lấy dòng measured và cờ switch. Tạo hai map mới ở mỗi lần đọc.
+
+### `core/src/main/java/circuitsim/core/netlist/Snapshot.java`
+
+- L7 · `public record Snapshot(double time, double[] netVoltage, Logic[] netLogic, Map<String, Double> currents, Map<String, Boolean> switches)`
+- L9 · `public Snapshot`
+- L17 · `public double[] netVoltage()`
+- L20 · `public Logic[] netLogic()`
+- L22 · `public double voltage(int net)`
+- L24 · `public Logic logic(int net)`
+- L26 · `public double current(String componentId)`
+
+Clone hai mảng cả khi tạo và khi gọi accessor toàn mảng. Hai map sao bằng Map.copyOf. `voltage/logic` đọc O(1) theo net hình học, chỉ số sai gây lỗi mảng. `current` tra theo ID, thiếu trả NaN. Nên dùng các hàm đơn trị trong vòng render.
+
+## 4. Hợp đồng bàn giao
+
+| Nơi giao | Đầu vào | Kết quả và trách nhiệm |
+|---|---|---|
+| Document → Edits | Circuit đang sở hữu, tập ID và Wire, delta nguyên | Sửa trực tiếp. App phát STRUCTURE, lọc lựa chọn cũ và loại phiên chạy lỗi thời. |
+| PropertiesPane → model | Chuỗi đã validate, ID hiện hữu | updateComponent thay record và phát PROPERTY. Cần phân biệt thay mặc định với toggle trạng thái chạy. |
+| SimulationController → compiler | circuit.copy() của revision đang chạy | Kiểm ok trước khi dùng compiled. Giữ cả warning. Không suy ra DC đã được giải từ ok. |
+| Core → AnalogSolver | Element cùng thứ tự, names có ground | Đọc voltage theo node, current theo instance. Dòng hai chân dương theo chân 0 sang 1. |
+| Core → DigitalSimulator | netCount, element, output hợp lệ | value là mức tổng hợp, có thể Z. Đầu vào logic chuyển Z thành X. |
+| Core → canvas | Snapshot và Connectivity cùng phiên | Với dây i dùng netOfWire(i), với chân dùng netOf(id,pin), sau đó mới đọc số đo. |
+
+Ví dụ đặt nguồn DC ngang tại (0,0), R ngang trùng vị trí và GND tại (4,0). Chân + là net hình học 0 nhưng node analog 1, chân − là net 1 nhưng node 0. Sau bước đầu, `snapshot.voltage(0)` xấp xỉ 5 V và `current("R1")` xấp xỉ 5 mA. Gọi thẳng `analog.voltage(0)` sẽ luôn cho 0. Đây là phép thử nhanh khi thấy ground và N1 bị đảo.
+
+## 5. Trường hợp biên, lỗi và kiểm thử
+
+Chạy từ gốc dự án bằng `./gradlew :core:test`. Các mục dưới diễn giải điều kiện và assertion trong mã kiểm thử.
+
+### `core/src/test/java/circuitsim/core/CompilerTest.java`
+
+- L16 · `final class CompilerTest`
+- L17 · `private static void wire(Circuit c, int... xy)`
+- L23 · `private static boolean has(List<Problem> problems, boolean error, String text, String id)`
+- L29 · `void missingGroundIsAnError()`
+- L39 · `void shortedSourceIsHighlighted()`
+- L50 · `void parallelVoltageSourcesAreAnError()`
+- L62 · `void floatingNodeAndLoosePinAreFlagged()`
+- L76 · `void analogWiredToLogicIsAnError()`
+- L87 · `void invalidPropertyIsReported()`
+- L97 · `void emptyCircuitAndStrayGroundAreRejected()`
+- L112 · `void opAmpOutputShortToGroundAndCrossPropertyErrorsAreCaught()`
+- L127 · `void danglingWireStillFlagsLoosePin()`
+
+`wire` đọc cặp x,y và route, giả định số đối số chẵn và đường hợp lệ. `has` so mức lỗi, substring message và tùy chọn ID.
+
+- `missingGroundIsAnError` đặt nguồn và R song song nhưng thiếu GND, yêu cầu ok false và no ground.
+- `shortedSourceIsHighlighted` đi dây vòng nối hai cực, đòi shorted gắn V1 để UI chọn đúng phần tử.
+- `parallelVoltageSourcesAreAnError` ghép cả hai đầu hai nguồn. V2 khép chu trình dù giá trị giống nhau.
+- `floatingNodeAndLoosePinAreFlagged` hai tụ nối tiếp cô lập node chung, đầu R1 bỏ hở. C1 nhận floating, R1 nhận not connected, vẫn build.
+- `analogWiredToLogicIsAnError` output SW trùng chân R. Có GND vẫn phải bác net hỗn hợp.
+- `invalidPropertyIsReported` thay resistance bằng abc, kiểm cả message và IDs chứa R1.
+- `emptyCircuitAndStrayGroundAreRejected` phân biệt không có linh kiện với GND đặt xa nguồn. Trường hợp sau thiếu ground thực.
+- `opAmpOutputShortToGroundAndCrossPropertyErrorsAreCaught` rail 0/5 bị check chặn trước. Đổi 5/0 mới lộ short output U1.
+- `danglingWireStillFlagsLoosePin` kéo dây tới khoảng trống từ R1, số chân trên net vẫn là một, chỉ cảnh báo.
+
+### `core/src/test/java/circuitsim/core/EditingTest.java`
+
+- L18 · `final class EditingTest`
+- L19 · `private static Circuit twoResistors()`
+- L27 · `private static boolean connected(Circuit c, String a, int pa, String b, int pb)`
+- L33 · `void wireConnectsPins()`
+- L40 · `void movingAPartKeepsItsConnections()`
+- L53 · `void movingAPartAwayFromTouchingPinAddsAWire()`
+- L63 · `void rotatingKeepsConnections()`
+- L71 · `void crossingWiresDoNotConnect()`
+- L84 · `void deleteRemovesSelection()`
+- L92 · `void routeAddsElbowAndDropsCollinearPoints()`
+- L98 · `void componentEditsAreCopies()`
+- L106 · `void movingPinOffPassingWireDoesNotShortIt()`
+- L116 · `void movingPartKeepsTJunctionConnected()`
+- L129 · `void coRotatingTouchingPartsKeepsThemConnected()`
+- L138 · `void movingWireOverUnrelatedPinDoesNotShortIt()`
+- L150 · `void movingBentWireEndsKeepsCornerPinAndBranchConnected()`
+
+`twoResistors` tạo R1 tại x=0, R2 tại x=10 và dây x=4→10. `connected` dựng mới Connectivity rồi so net của hai chân.
+
+- `wireConnectsPins` chỉ R1.1 và R2.0 nối, hai đầu ngoài tách biệt.
+- `movingAPartKeepsItsConnections` dịch R2 (3,5), kiểm kết nối và từng đoạn trực giao.
+- `movingAPartAwayFromTouchingPinAddsAWire` tách chân trùng 2 ô, đòi còn nối điện qua cầu.
+- `rotatingKeepsConnections` R2 quay lên rotation 1, chân gốc vẫn nối.
+- `crossingWiresDoNotConnect` hai nội đoạn cắt tại (5,5) vẫn hai net. Thêm chữ T tại (2,5) tạo đúng một chấm và vẫn hai net.
+- `deleteRemovesSelection` xóa R1 và toàn bộ dây chọn, còn một part.
+- `routeAddsElbowAndDropsCollinearPoints` bỏ (2,0), giữ (5,0),(5,3), chèn (8,3) trước (8,6).
+- `componentEditsAreCopies` bản mới có 2k, bản cũ vẫn thiếu khóa.
+- `movingPinOffPassingWireDoesNotShortIt` chân nằm trên nội đoạn, dịch ngang 2 ô vẫn không nối. Bắt lỗi tạo cầu chỉ dựa vào contains.
+- `movingPartKeepsTJunctionConnected` dịch R1 xuống 2, kiểm cả R2 và R3 còn cùng net.
+- `coRotatingTouchingPartsKeepsThemConnected` hai chân chung gốc cũ có hai đích do quay quanh hai tâm, cần cầu giữa đích.
+- `movingWireOverUnrelatedPinDoesNotShortIt` R3 tại (7,0) ở giữa dây, kéo R1 không được cắt dây tại chân R3.
+- `movingBentWireEndsKeepsCornerPinAndBranchConnected` kéo đồng thời hai đầu xuống 2. Góc (7,0) phải neo ở R3.1 dù hai delta bằng nhau.
+
+### `core/src/test/java/circuitsim/core/LiveBehaviourTest.java`
+
+- L20 · `final class LiveBehaviourTest`
+- L21 · `private int row`
+- L23 · `private void connect(Circuit c, Component a, int pa, Component b, int pb)`
+- L30 · `private static CompiledCircuit compile(Circuit c)`
+- L37 · `void everyLedColourLightsNearItsForwardVoltage() throws Exception`
+- L63 · `void togglingAnOpenSwitchKeepsReadingsConsistentUntilTheNextStep() throws Exception`
+- L84 · `void togglingALogicSwitchDrivesItsWireImmediately() throws Exception`
+
+`connect` lấy chân thật, tăng row rồi đi vòng ở $y=-10\,row$ để tách tuyến. `compile` assert ok và dùng problems làm thông tin thất bại.
+
+- `everyLedColourLightsNearItsForwardVoltage` lần lượt nối 5 V, 220 Ω và từng LED. Sau một step cần $I>5$ mA, $|V_d-V_f|\le0.15$ V và sai lệch so với $(5-V_d)/220$ trong $10^{-4}$ A.
+- `togglingAnOpenSwitchKeepsReadingsConsistentUntilTheNextStep` sau toggle cờ đã true nhưng dòng cũ dưới 1 µA. Step sau đạt 5 mA với dung sai 1 µA.
+- `togglingALogicSwitchDrivesItsWireImmediately` từ LOW sang HIGH và cờ true ngay sau toggle, không cần bước tiếp.
+
+### `core/src/test/java/circuitsim/core/ValuesTest.java`
+
+- L15 · `final class ValuesTest`
+- L17 · `void detectsWhetherAUnitWasTyped()`
+- L27 · `void parsesEngineeringSuffixes()`
+- L48 · `void rejectsInvalidInputWithMessage()`
+- L56 · `void propertyRules()`
+- L67 · `void formatsReadably()`
+
+- `detectsWhetherAUnitWasTyped` phân biệt 10uf, 1F, 47 Ω với 10f, 2meg, chuỗi lỗi và null. Tránh UI thêm đơn vị hai lần.
+- `parsesEngineeringSuffixes` kiểm m/M, meg, 4.7k, 100nF, kHz, số âm, số mũ, cả hai dấu ohm, μF, uf, v, ma và ohm.
+- `rejectsInvalidInputWithMessage` 4.7x phải gợi ý 4.7k. Chuỗi rỗng và k thiếu số phải ném lỗi.
+- `propertyRules` R cho phép 4.7k, từ chối 0, −1k, abc, null. CHOICE nhận red có khoảng trắng.
+- `formatsReadably` kiểm 4.70 kΩ, −12.0 mA, 100 µF, 0 có/không đơn vị, NaN và vô cực. 999.6 Ω và 0.9996 V phải đổi bậc trước khi làm tròn.
+
+**Khoảng trống kiểm thử.** Nên kiểm riêng duplicate ID, hai output cùng ID, mảng trả về bị sửa, wire trùng giá trị và thay đổi thứ tự dây sau khi biên dịch. Các test trên không đảm bảo bảo toàn mọi topology khi đường mới đi ngang đỉnh của mạch khác.
+
