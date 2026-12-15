@@ -228,3 +228,351 @@ Ngân sách chỉ kiểm giữa các bước. Không bao gồm snapshot, vẽ, l
 - L73 · `protected void updateItem(Object item, boolean empty)`
 
 Không còn kế thừa `VBox`: bố cục (`VBox` spacing 6, padding 8, prefWidth 210, nhãn `Parts` và `TreeView`) nằm trong `palette.fxml`. `initialize` gắn `root` cho `tree`, ẩn root, gán `PartCell` factory và duyệt `Parts.all()` nhóm bằng `LinkedHashMap` theo category, giữ thứ tự xuất hiện, tạo `Folder(category, count)` và các lá `PartDef`. Tất cả folder mở lúc đầu. Enter trên lá gọi `onPick.accept(id)`, trên folder đảo `expanded`, rồi consume. Nếu thiếu item hoặc phím khác thì bỏ qua. `setOnPick` gán callback từ `MainController` (truyền `null` sẽ quay về no-op an toàn để mở độc lập trong Scene Builder).
+
+`PartCell` chỉ nhận click trái trên ô có dữ liệu và isStillSincePress. Lá kích hoạt công cụ đặt. Folder chỉ đảo khi điểm pick không nằm trong disclosure node. `isInside` đi ngược parent và so identity để tránh đảo hai lần khi nhấn mũi tên. `updateItem` xóa graphic, tooltip, class palette-folder mỗi lần tái sử dụng rồi chọn text rỗng, tên nhóm kèm số lượng hoặc tên part kèm tooltip. Cách đặt được cài đặt là click chọn rồi click canvas.
+
+### `app/src/main/java/circuitsim/app/PropertiesPane.java`
+
+- L26 · `public final class PropertiesPane`
+- L28 · `@FXML private VBox container`
+- L29 · `private Document doc`
+- L30 · `private SimulationController sim`
+- L31 · `private final List<Runnable> readingUpdaters = new ArrayList<>()`
+- L32 · `private final List<Runnable> valueRefreshers = new ArrayList<>()`
+- L34 · `void init(Document doc, SimulationController sim)`
+- L40 · `void rebuild()`
+- L58 · `private static Label title(String text)`
+- L65 · `private static Label muted(String text)`
+- L72 · `private static Label error()`
+- L81 · `private static void showError(Label l, Node field, String message)`
+- L93 · `private void showComponent(Component c)`
+- L196 · `void refreshValues()`
+- L200 · `private String read(Function<Snapshot, String> f)`
+- L210 · `private void commit(Component c, String key, String value)`
+- L216 · `private String currentProp(Component c, PropertyDef p, String fallback)`
+- L222 · `void refreshReadings()`
+
+Không còn kế thừa `VBox`: gốc `VBox` (spacing 8, padding 8, prefWidth 250) và hai nhãn hướng dẫn mặc định nằm trong `properties.fxml` để xem trực quan ngay trong Scene Builder. `MainController` gọi `init(doc, sim)` để gắn dữ liệu rồi chạy `rebuild`. Mỗi `rebuild` xóa `container.getChildren()` và cả hai danh sách `Runnable`. Một part đơn mở `showComponent`. Chọn nhiều hoặc có dây chỉ hiện số lượng và gợi ý. Không chọn thì hiện hướng dẫn hậu tố. `title/muted` tạo `Label` wrap với class tương ứng. `error` tạo nhãn ban đầu ẩn và unmanaged. `showError` đồng bộ text, managed, visible, thêm class invalid một lần hoặc loại bỏ khi message null.
+
+**showComponent.** Tra PartDef, tiêu đề ID và name, tạo GridPane hgap 6 vgap 4. Mỗi thuộc tính có labelFor, editor, unit, hàng lỗi trải ba cột. Lấy chuỗi từ component hoặc defaultValue.
+
+| Kiểu | Ghi | Làm mới |
+|---|---|---|
+| BOOLEAN | CheckBox dùng Boolean.parseBoolean, onAction commit true/false | setSelected từ currentProp |
+| CHOICE | ComboBox chứa choices, onAction commit giá trị | setValue từ currentProp |
+| NUMBER, POSITIVE | TextField 8 cột, prompt mặc định. Enter hoặc mất focus chạy apply | Bỏ qua khi focus, nếu không thay text và xóa lỗi |
+
+apply strip chuỗi, nếu trùng currentProp chỉ xóa lỗi. Nếu khác gọi validate và showError, chỉ commit khi trả null. `commit` tra lại ID để sửa bản component mới nhất, bỏ qua khi đã xóa hoặc bằng giá trị hiện thời. `currentProp` lấy giá trị/mặc định của bản mới, nếu mất component dùng fallback lúc tạo form. `refreshValues` chạy valueRefreshers. Việc so chuỗi ngăn nhiều lần ghi lại khi control phát action trong refresh. Kiểm tra liên thuộc tính như vPos>vNeg thuộc compiler, nên hai ô riêng có thể hợp lệ mà Problems vẫn báo lỗi.
+
+Không có thuộc tính thì hiện lời nhắc. Hai loại switch có hướng dẫn click. Sau separator là GridPane số đo hgap 8 vgap 3. Mỗi pin chụp chỉ số riêng trong lambda, dùng cc.connectivity().netOf(id,pin) rồi đọc Logic.symbol hoặc điện áp qua Values.format kèm netName. Có hàng Current nếu không digital, không ground, không voltage-probe. `refreshReadings` gọi mọi readingUpdater ngay khi dựng xong và khi được yêu cầu. `read` trả — nếu latest null, sai revision hoặc callback ném RuntimeException. Nếu chỉ thấy —, kiểm cả exception bị nuốt trong read. Gợi ý chiều dòng vào chân đầu phù hợp linh kiện hai cực. Riêng OpAmp trả dòng nhánh output, chân đầu là đầu vào không đảo.
+
+### `app/src/main/java/circuitsim/app/SchematicCanvas.java`
+
+- L36 · `final class SchematicCanvas extends Pane`
+- L37 · `static final double GRID = 16`
+- L39 · `enum Tool`
+- L41 · `private static final Color BACKGROUND = Color.WHITE`
+- L42 · `private static final Color GRID_DOT = Color.web("#c8ccd4")`
+- L43 · `private static final Color INK = Color.web("#1d2330")`
+- L44 · `private static final Color SELECTED = Color.web("#1f6feb")`
+- L45 · `private static final Color PROBLEM = Color.web("#d64545")`
+- L46 · `private static final Color WIRE = Color.web("#3a4250")`
+- L48 · `private final Canvas canvas = new Canvas()`
+- L49 · `private final Document doc`
+- L50 · `private final SimulationController sim`
+- L51 · `private double zoom = 1.25`
+- L52 · `private double panX = 60`
+- L53 · `private double panY = 60`
+- L55 · `private Tool tool = Tool.SELECT`
+- L56 · `private boolean stickyWireTool`
+- L57 · `private String placeType`
+- L58 · `private int placeRotation`
+- L59 · `private Point mouseGrid = new Point(0, 0)`
+- L60 · `private boolean mouseInside`
+- L62 · `private List<Point> wirePoints`
+- L63 · `private boolean wireByDrag`
+- L65 · `private Circuit dragBase`
+- L66 · `private Point dragStart`
+- L67 · `private int lastDragDx`
+- L68 · `private int lastDragDy`
+- L69 · `private boolean dragging`
+- L70 · `private Set<String> dragParts = Set.of()`
+- L71 · `private Set<Wire> dragWires = Set.of()`
+- L72 · `private Component pendingToggle`
+- L74 · `private double[] band`
+- L75 · `private double panMouseX`
+- L76 · `private double panMouseY`
+- L77 · `private boolean panning`
+- L78 · `private MouseButton panButton`
+- L79 · `private boolean spaceHeld`
+- L80 · `private boolean spacePanned`
+- L82 · `private Set<String> highlighted = Set.of()`
+- L83 · `private boolean showVoltages = true`
+- L84 · `private Consumer<String> status`
+- L85 · `private Runnable toolListener`
+- L87 · `private long connectivityRevision = -1`
+- L88 · `private Connectivity connectivity`
+- L90 · `SchematicCanvas(Document doc, SimulationController sim)`
+- L109 · `void setStatusSink(Consumer<String> sink)`
+- L111 · `void setToolListener(Runnable r)`
+- L113 · `Tool tool()`
+- L115 · `void setHighlighted(Set<String> ids)`
+- L120 · `void setShowVoltages(boolean show)`
+- L125 · `double zoom()`
+- L127 · `void beginPlace(String type)`
+- L138 · `void beginWireTool()`
+- L148 · `void selectTool()`
+- L153 · `void zoomBy(double factor)`
+- L157 · `void fit()`
+- L174 · `private double scale()`
+- L176 · `private double worldX(double sx)`
+- L178 · `private double worldY(double sy)`
+- L180 · `private Point snap(double sx, double sy)`
+- L184 · `private static double clampZoom(double z)`
+- L186 · `private void zoomAround(double sx, double sy, double factor)`
+- L195 · `private Connectivity connectivity()`
+- L203 · `private Component hitComponent(double wx, double wy)`
+- L213 · `private Wire hitWire(double wx, double wy)`
+- L224 · `private static double distanceToSegment(double x, double y, Point a, Point b)`
+- L231 · `private Point pinNear(double wx, double wy)`
+- L243 · `private boolean isConnectionPoint(Point p)`
+- L252 · `private static double[] circuitBounds(Circuit c)`
+- L272 · `private void placePart(String type, Point at, int rotation)`
+- L278 · `void deleteSelection()`
+- L286 · `void rotateSelection()`
+- L301 · `private void moveSelection(int dx, int dy)`
+- L311 · `private void toggle(Component c)`
+- L321 · `private void addRoute(Point to)`
+- L328 · `private void finishWire()`
+- L343 · `boolean cancelOperation()`
+- L369 · `private Cursor toolCursor()`
+- L371 · `boolean setSpaceHeld(boolean held)`
+- L384 · `private void pressed(MouseEvent e)`
+- L430 · `private void pressSelect(MouseEvent e, double wx, double wy, Point gp)`
+- L477 · `private void dragged(MouseEvent e)`
+- L520 · `private void released(MouseEvent e)`
+- L574 · `private void moved(MouseEvent e)`
+- L581 · `private void scrolled(ScrollEvent e)`
+- L587 · `private void keyPressed(KeyEvent e)`
+- L613 · `private CompiledCircuit liveCircuit()`
+- L617 · `private Symbols.Readings readings()`
+- L623 · `public Logic logic(Component c, int pin)`
+- L625 · `public double voltage(Component c, int pin)`
+- L627 · `public double current(String id)`
+- L629 · `public Boolean switchOn(String id)`
+- L633 · `private String describe(double wx, double wy)`
+- L668 · `private static String describeNet(CompiledCircuit cc, Snapshot s, int net)`
+- L677 · `protected void layoutChildren()`
+- L685 · `void redraw()`
+- L690 · `private void paint(GraphicsContext g, double width, double height, double zoom, double panX, double panY)`
+- L825 · `private static void drawPart(GraphicsContext g, Component c, Symbols.Readings r, Color ink, double s, double panX, double panY, double alpha)`
+- L836 · `private static void drawCaption(GraphicsContext g, Component c, Symbols.Readings r, Color ink, double s, double panX, double panY)`
+- L854 · `private void drawNodeVoltages(GraphicsContext g, CompiledCircuit cc, Snapshot snap, double s, double panX, double panY)`
+
+Pane chứa một Canvas, minSize 200×150, nhận focus. Constructor gắn pressed, dragged, released, moved, scrolled, keyPressed. Mouse entered chỉ bật mouseInside, exited tắt và redraw. `setStatusSink/setToolListener` thay callback rỗng mặc định. `tool/zoom` trả trạng thái. `setHighlighted` sao tập ID rồi vẽ lại. `setShowVoltages` đổi cờ và vẽ lại, không tắt số đo của probe.
+
+**Không gian tọa độ và hit-test**
+
+`GRID = 16`, zoom ban đầu 1.25, panX=panY=60 px. `scale` trả $s=16z$ px/ô. `worldX/worldY` là phép nghịch đảo của
+
+$$
+p_{\rm screen}=p_{\rm pan}+s p_{\rm world},\qquad
+p_{\rm world}=(p_{\rm screen}-p_{\rm pan})/s.
+$$
+
+`snap` dùng Math.round từng thành phần rồi ép int, nên −0.5 về 0. `clampZoom` kẹp [0.25,4], tương ứng 4…64 px/ô. `zoomAround` giữ nguyên điểm thế giới dưới con trỏ bằng cách tính w trước, cập nhật zoom, đặt pan mới bằng $p_{\rm screen}-s'w$, redraw và báo phần trăm. `zoomBy` dùng tâm Pane. `scrolled` bỏ deltaY=0, còn lại nhân 1.15 hoặc nghịch đảo tại con trỏ rồi consume. Ví dụ (140,100) ban đầu ứng với (4,2). Zoom ×1.25 quanh đó cho s=25 và pan=(40,50).
+
+`circuitBounds` hợp worldBounds của mọi component với mọi đỉnh dây, trả null nếu rỗng. `fit` bỏ qua khi kích thước không dương. Rỗng khôi phục zoom và pan ban đầu. Còn lại lấy $w=\max(1,x_1-x_0+4)$, h tương tự, $z=\mathrm{clampZoom}(\min(W/(16w),H/(16h)))$, dịch tâm hộp về tâm Pane rồi redraw. Hộp không tính caption, zoom tối thiểu có thể khiến mạch lớn vẫn bị cắt.
+
+| Phương thức | Vùng và thứ tự xét |
+|---|---|
+| `pinNear` | Duyệt component và chân từ đầu. Cả hai sai lệch tuyệt đối ≤ max(0.35,6/s). Vùng vuông, trả điểm đầu thỏa. |
+| `hitComponent` | Duyệt component từ cuối để ưu tiên phần tử vẽ sau. worldBounds nới 0.3 ô mỗi phía, kể cả phần rỗng trong hộp. |
+| `hitWire` | Duyệt dây và đoạn từ đầu, lấy dây đầu có khoảng cách ≤ max(0.3,5/s). Không tối ưu khoảng cách nhỏ nhất. |
+| `isConnectionPoint` | Point trùng chân hoặc Wire.contains trên đoạn bất kỳ. Dùng để kết thúc dây tại điểm lưới chính xác. |
+
+`distanceToSegment` đặt $d=b-a$, $u=\mathrm{clamp}(((p-a)\cdot d)/(d\cdot d),0,1)$ hoặc 0 nếu đoạn suy biến, trả $\lVert p-a-ud\rVert_2$ qua hypot. `connectivity` dựng Connectivity.of khi cache null hoặc revision đổi, rồi lưu connectivityRevision. Kết nối để vẽ chấm đến từ cache này. Kết nối để lấy giá trị đến từ compiled.
+
+**Công cụ và lệnh chỉnh sửa**
+
+- `beginPlace` hủy thao tác, đặt PLACE, lưu placeType, placeRotation=0. `beginWireTool` hủy thao tác, đặt WIRE với stickyWireTool=true. Cả hai đặt CROSSHAIR, báo toolListener, lấy focus rồi redraw. `selectTool` cancelOperation rồi redraw.
+- `placePart` gọi Edits.place trong doc.edit, dùng mảng một phần tử để nhận ID từ lambda, sau đó select riêng ID. `deleteSelection` chụp tập chọn, bỏ qua khi trống, edit xóa rồi clearSelection.
+- `rotateSelection` trong PLACE chỉ tăng góc ghost modulo 4. Ở chế độ khác cần có part, gọi Edits.rotate rồi chỉ giữ dây cũ vẫn tồn tại theo equals. `moveSelection` cho phím mũi tên chụp hai tập, edit Edits.move, dịch từng dây đã chọn bằng translate để tạo tập chọn tương ứng.
+- `toggle` khi active gọi sim.toggle và không sửa model. Khi STOPPED hoặc FAILED chọn khóa closed cho switch, on cho logic-switch, đảo Boolean.parseBoolean rồi updateComponent. Trường hợp FAILED listener sẽ reset phiên. Đổi lúc paused tác động phiên hiện tại, Reset sẽ bỏ thay đổi đó.
+- `addRoute` bỏ đích bằng điểm cuối. Đi chéo thì thêm góc (x đích, y cũ) trước. `finishWire` nếu có ít nhất hai điểm thì Wire.route chuẩn hóa và edit thêm dây khi khác null. Xóa wirePoints, wireByDrag. WIRE không sticky quay lại SELECT, đồng bộ cursor và listener. Sticky WIRE chờ tuyến mới. Enter và chuột phải chỉ hoàn tất các điểm đã ghi, không tự thêm phần xem trước tới mouseGrid.
+
+**Chuỗi sự kiện chuột**
+
+1. `pressed` lấy focus, tính world và snap, lưu mouseGrid. Pan ưu tiên khi giữ Space, nút giữa, hoặc nút phải ngoài WIRE, với điều kiện dragBase và band đều null và không wireByDrag. Ngoại lệ chuột phải trong PLACE không giữ Space thì hủy. Khi pan lưu panButton, panMouseX/Y, cursor CLOSED_HAND nếu Space, còn lại MOVE. Chuột phải WIRE ngoài nhánh pan hoàn tất tuyến đang có hoặc hủy công cụ nếu chưa có tuyến.
+2. Nút chính trong PLACE đặt part tại gp, giữ Shift để đặt tiếp. WIRE bắt đầu bằng gp, các lần sau addRoute, kết thúc nếu double-click hoặc gp là điểm kết nối. SELECT chuyển cho `pressSelect`. Chế độ WIRE dùng snap, không dùng ngưỡng pinNear để hút đích.
+3. `pressSelect` ưu tiên pinNear, nếu có thì lấy đúng chân làm đầu dây và wireByDrag=true. Nếu không, xét component trước wire. Chỉ ghi pendingToggle khi trúng đúng loại switch và không Shift. Shift đảo tư cách thành viên. Không Shift trên mục đã chọn giữ nguyên nhóm, trúng mục mới thay toàn nhóm. Phát select. Nếu không vừa bỏ chọn và tập còn phần tử, chụp dragBase=circuit.copy(), dragStart=gp, dragParts, dragWires, đặt delta 0. Vùng trống xóa chọn nếu không Shift và khởi tạo band bốn tọa độ pixel.
+4. `dragged` cập nhật mouseGrid. Pan cộng chênh pixel liên tiếp và đánh dấu spacePanned nếu giữ Space. Kéo dây từ chân chỉ redraw. Với dragBase, delta luôn tính từ dragStart. Nếu delta không đổi thì bỏ qua. Khi đổi, đặt dragging=true và xóa pendingToggle. Delta trở về 0 thì preview dragBase và khôi phục tập cũ. Còn lại copy lại dragBase, Edits.move trên bản mới, doc.preview và select các dây đã dịch. Không cộng dồn phép định tuyến của frame trước. Nếu đang khoanh vùng thì cập nhật hai tọa độ cuối band.
+5. `released` kết thúc pan đúng nút, trả cursor theo spaceHeld. Ngoài pan chỉ nhận nút chính. Nếu wireByDrag và gp khác chân đầu, addRoute rồi finishWire. Nếu cùng chân, chuyển sang WIRE không sticky, chờ click tiếp. Nhấn gần chân nhưng snap sang điểm khác ở zoom nhỏ có thể tạo dây ngắn.
+6. Khi có dragBase và đã kéo tới delta khác 0, gọi commit. Nếu đã kéo về gốc thì preview gốc lại. Nếu còn pendingToggle thì toggle. Xóa trạng thái drag. Band đổi min/max pixel sang world, dùng Shift **lúc nhả** để quyết định hợp thêm với chọn cũ. Chọn part nếu toàn bounds nằm trong, chọn dây nếu mọi đỉnh nằm trong, tính cả biên. Bỏ band và phát select.
+
+`cancelOperation` trả cờ có wirePoints, tool khác SELECT, band, dragging hoặc panning. Nếu có dragBase và đã kéo thì preview bản gốc, select tập gốc. Xóa dragBase, dragging, delta, pendingToggle, panning, panButton, dây nháp, band, stickyWireTool và placeType. Quay về SELECT, cursor DEFAULT rồi báo listener. Không hoàn tác revision hay khôi phục phiên chạy đã bị reset bởi preview. Không hoàn pan đã dịch. `toolCursor` chọn DEFAULT cho SELECT, còn lại CROSSHAIR. `setSpaceHeld` trả cờ spacePanned trước đó, ghi held, xóa cờ panned, cập nhật OPEN_HAND hoặc cursor công cụ khi không pan. Nhả Space khi đang pan kết thúc pan luôn.
+
+**Phím và hover.** `keyPressed` bỏ qua shortcut hoặc Alt, consume phím đã xử lý. Escape hủy, nếu cancel trả false thì clearSelection. R xoay, W vào WIRE sticky, Delete/Backspace xóa, Enter kết thúc dây đã có, mũi tên dịch một ô, Plus/Equals/Add và Minus/Subtract zoom 1.25 hoặc nghịch đảo. `moved` bật mouseInside, cập nhật mouseGrid, status từ describe, chỉ redraw nếu công cụ khác SELECT hoặc đang có wirePoints.
+
+`liveCircuit` chỉ trả compiled khi matches. `readings` đòi thêm latest khác null, nếu thiếu dùng Symbols.NONE. Adapter ẩn danh giữ snapshot và connectivity của đúng phiên. logic/voltage dùng netOf(id,pin), current dùng ID và switchOn đọc switches.get. `describe` ưu tiên component rồi dây, không ưu tiên chân như pressSelect. Khi live, dây dùng indexOf rồi `describeNet` lấy netName kèm symbol nếu logic khác null, còn lại định dạng V. Probe đọc chân 0, lamp đọc logic, part khác hiển thị dòng nếu không NaN. Khi thiếu dữ liệu thì tên kèm gợi ý switch hoặc hướng dẫn theo tool. Status hover có thể ghi đè thông báo trạng thái.
+
+**Thứ tự vẽ.** `layoutChildren` chỉ đổi kích thước Canvas và redraw khi chiều rộng/cao khác Pane. `redraw` lấy GraphicsContext2D rồi gọi `paint` với zoom và pan hiện tại. Không có cơ chế chỉ vẽ lại vùng thay đổi.
+
+1. Reset transform bằng Affine đơn vị, tô trắng, lấy circuit, readings và snapshot nếu khớp. Lưới chỉ hiện khi s≥5. Bước 2 ô khi s<10, còn lại 1. Với trục x, điểm đầu là floorDiv(floor(−panX/s),step)·step và điểm cuối ceil((width−panX)/s), tương tự y. Chấm vuông cạnh max(1,1.2·zoom). floorDiv giữ đúng pha khi pan qua gốc âm.
+2. Vẽ dây theo thứ tự danh sách với đầu ROUND, polyline đổi từng điểm sang pixel. Mặc định WIRE và độ rộng cơ sở 2, HIGH dùng Symbols.HIGH và 3, X dùng UNKNOWN, Z nét [4,4]. Selection ghi đè màu, giữ độ dày và kiểu đứt. Độ dày thực max(1,0.8·zoom·cơ sở). Xóa dash, vẽ junction bán kính max(3,3.5·zoom) bằng WIRE.
+3. Mỗi part lấy ink theo ưu tiên selected, problem, INK. `drawPart` save, đặt alpha, translate tới gốc màn hình, scale(s,s), rotate(rotation·90°), gọi Symbols.draw rồi restore. Điểm local p xuất hiện ở $pan+s(C+R p)$. Khung khi có vấn đề hoặc được chọn nới 0.4 ô, nét 1.5 dash [5,4], màu ưu tiên problem trước selected. Vòng chân lẻ màu PROBLEM rộng 1.2, bán kính max(2.5,2.5·zoom). Cả DIGITAL_OUT lẻ cũng có vòng dù compiler bỏ cảnh báo này.
+4. `drawCaption` bỏ ground, font max(9,0.75s). Nếu rộng ≥ cao, đặt giữa phía trên cách 0.15 ô. Còn lại đặt bên phải cách 0.4 ô tại trung điểm dọc. Vẽ ngoài transform ký hiệu nên chữ không quay.
+5. `drawNodeVoltages` chỉ khi showVoltages và có snapshot. Duyệt dây, giữ một nhãn mỗi net analog bằng HashSet done, bỏ ground. Nhãn ở giữa **đoạn đầu của dây đầu tiên**, dịch (+3,−2) px. Font $f=\max(9,0.65s)$, nền trắng alpha 0.8 rộng $0.62f\cdot\mathrm{length}+4$, cao $1.25f$, chữ #6b4fbb. Net chỉ có chân trùng mà không dây thì không có nhãn này.
+6. Ghost PLACE khi chuột trong pane dùng Component ID ?, mặc định registry, Symbols.NONE, màu chọn và alpha 0.55. Dây nháp sao danh sách rồi thêm góc và mouseGrid tạm, dash [6,4], chấm đích đường kính 8 px. WIRE chưa có tuyến vẽ vòng 10 px khi chuột bên trong. Band tô màu chọn alpha 0.08 và viền 1 px. Cuối cùng nếu không có cả dây lẫn part, vẽ gợi ý giữa màn hình font 15 màu #7a8291.
+
+Dòng gợi ý mạch rỗng nhắc kéo từ palette và File menu. Trong bản này palette xử lý click/Enter và cửa sổ không tạo File menu. Khi kiểm thử hãy bám theo handler thực tế.
+
+### `app/src/main/java/circuitsim/app/Symbols.java`
+
+- L18 · `final class Symbols`
+- L19 · `interface Readings`
+- L20 · `Logic logic(Component c, int pin)`
+- L22 · `double voltage(Component c, int pin)`
+- L24 · `double current(String componentId)`
+- L26 · `Boolean switchOn(String componentId)`
+- L29 · `static final Readings NONE`
+- L30 · `public Logic logic(Component c, int pin)`
+- L32 · `public double voltage(Component c, int pin)`
+- L34 · `public double current(String id)`
+- L36 · `public Boolean switchOn(String id)`
+- L39 · `static final Color LAMP_ON = Color.web("#f5c400")`
+- L40 · `static final Color HIGH = Color.web("#1f9d55")`
+- L41 · `static final Color UNKNOWN = Color.web("#d64545")`
+- L43 · `private Symbols()`
+- L45 · `static void draw(GraphicsContext g, Component c, Readings r, Color ink)`
+- L167 · `private static Color ledColor(String name)`
+- L177 · `private static void leads(GraphicsContext g, double from, double to)`
+- L182 · `private static void resistor(GraphicsContext g)`
+- L189 · `private static void capacitor(GraphicsContext g)`
+- L195 · `private static void inductor(GraphicsContext g)`
+- L200 · `private static void sourceCircle(GraphicsContext g)`
+- L205 · `private static void plusMinus(GraphicsContext g)`
+- L213 · `private static void diode(GraphicsContext g)`
+- L219 · `private static void andGate(GraphicsContext g)`
+- L233 · `private static void orGate(GraphicsContext g, boolean exclusive)`
+- L252 · `private static void box(GraphicsContext g, PartDef def, Color ink)`
+- L269 · `static void label(GraphicsContext g, String text, double x, double y, double size, Color color)`
+- L284 · `static String caption(Component c, Readings r)`
+
+Lớp tiện ích constructor private. `Readings` tách hình vẽ khỏi controller. `NONE` trả null cho logic và switchOn, Double.NaN cho voltage và current. Không đồng nhất thiếu dữ liệu với LOW hay 0 V. `draw` tra Parts.get trước khi switch, đặt stroke và fill bằng ink, nét 0.1 ô. Nhánh default vẽ bounds cho ID đã đăng ký nhưng chưa có hình riêng. Type không có trong registry ném lỗi trước nhánh này.
+
+**Hình học cục bộ.** Mọi độ dài trong bảng tính theo ô. `leads(g,from,to)` nối (0,0) đến (from,0) và (to,0) đến (4,0). Tọa độ chân lấy theo PartDef, phần lớn hình trong draw dùng số cố định nên phải sửa đồng thời khi đổi bố trí chân.
+
+| Ký hiệu hoặc helper | Cách dựng |
+|---|---|
+| `resistor` | leads 1,3. Polyline có x = 1, 1.17, 1.5, 1.83, 2.17, 2.5, 2.83, 3. Hai đầu y=0, sáu điểm giữa xen kẽ −0.4 và 0.4. |
+| `capacitor` | leads 1.75,2.25 với hai bản đứng từ −0.8 đến 0.8. |
+| `inductor` | leads 1,3. Bốn cung OPEN 0…180°, khung cạnh 0.5 có gốc (1+0.5k,−0.25). |
+| `sourceCircle` và `plusMinus` | leads 1,3 và vòng tâm (2,0), bán kính 1. DC thêm dấu + tại (0.55,−0.6), − tại (3.45,−0.6), tạm đổi nét 0.07 rồi về 0.1. |
+| ac-voltage | Vòng như DC, thêm 21 điểm $x=1.4+1.2i/20$, $y=-0.4\sin(2\pi i/20)$ và dấu cực. |
+| ground | Đường đứng tới y=1 rồi ba thanh ngang tại y=1,1.35,1.7 với nửa độ rộng 0.8,0.5,0.2. |
+| switch | switchOn ưu tiên trước property closed. Tiếp điểm ở x=1,3 bán kính 0.15, cần từ (1.1,−0.1) tới (2.9,−0.1) khi đóng hoặc (2.7,−1) khi mở. Nhãn on/off tại (2,0.8). |
+| `diode` | leads 1.5,2.5, tam giác đặc đáy x=1.5, y=±0.6, đỉnh (2.5,0), vạch cathode x=2.5. |
+| led | Khi $I>10^{-3}$ A vẽ quầng tâm (2,0) bán kính 1, alpha $0.35+0.65\min(1,I/0.01)$. Vẽ diode rồi hai tia từ (2,−0.7),(2.5,−0.5) với vector $(0.6l,-l)$, l=0.9 khi sáng, 0.5 khi tắt. NaN không bật đèn. |
+| `ledColor` | green→LIMEGREEN, yellow→GOLD, blue→DODGERBLUE, white→LIGHTGRAY, còn lại kể cả null→RED. |
+| opamp | Tam giác (0.6,−2),(0.6,2),(3.6,0), input + ở (0,−1), − ở (0,1), output (4,0). |
+| ammeter, voltage-probe | Ammeter dùng sourceCircle với A ở tâm. Probe đi chéo tới (0.8,−0.8), vòng tâm (1.3,−1.3) bán kính 0.6, chữ V. |
+| `andGate` | Hai input y=±1, cạnh trái x=1, biên y=±1.5, hai arcTo bán kính 1.5 tạo đầu tròn đến x=3.5, output x=4. |
+| `orGate` | Input kéo tới x=1.35. Ba đường quadratic qua các điểm điều khiển (1.6,0),(2.8,1.5),(2.8,−1.5), đỉnh (3.5,0). exclusive=true cho XOR thêm đường từ (0.6,−1.5) qua control (1.2,0) tới (0.6,1.5). |
+| not, buffer | Tam giác (1,±1) tới (3.2,0). NOT thêm vòng đường kính 0.4, dây ra bắt đầu 3.6. BUFFER đi thẳng từ 3.2. |
+| logic-switch, clock | Hộp bo góc 2×2 tại (−1,−1), output (2,0). Switch lấy switchOn hoặc property on, HIGH tô xanh alpha 0.25, nhãn 1/0. Clock vẽ sáu điểm sóng vuông tại x=−0.6,0,0.6 và y=±0.4. |
+| lamp | Dây tới x=0.5, vòng tâm (1.5,0) bán kính 1. Chỉ HIGH tô LAMP_ON và thêm 8 tia góc $k\pi/4$, bán kính 1.15→1.45. Có logic thì ghi cả ký tự X hoặc Z. |
+| `box` cho dff, jkff | Hộp từ x=1 tới 4, y theo bounds. Chân x=0 đi sang cạnh trái, còn lại tới phải. Nhãn x=1.6 hoặc 3.4. CLK thay bằng dấu tam giác sâu 0.35 cao 0.6. Tên D FF hoặc JK FF tại (2.5,bottom−0.5). |
+
+`label` bỏ chuỗi null/rỗng. Dùng transform hiện tại T để lấy tâm pixel $T(x,y)$ và hệ số $s=\sqrt{T_{xx}^2+T_{yx}^2}$. Save, đặt Affine đơn vị, font System NORMAL max(7,size·s), căn giữa hai trục, vẽ rồi restore. Tâm nhãn quay cùng hình nhưng chữ luôn đứng. Nếu vẽ chữ trực tiếp trong draw, chữ sẽ quay theo linh kiện.
+
+`caption` với voltage-probe và ammeter nối ID với giá trị V hoặc A đã format. Thiếu mainValue chỉ trả ID. CHOICE nối nguyên chuỗi thuộc tính. Còn lại strip giá trị và chỉ gắn unit sát phía sau nếu unit khác rỗng, giá trị khác null và !Values.hasUnit(v). Không lấy defaultValue thay khóa bị thiếu ở đây. Giá trị null số tạo ID kèm khoảng trắng, CHOICE thiếu có thể hiện chữ null. Việc xác định đơn vị dùng cú pháp, không đối chiếu thứ nguyên.
+
+### Các tệp bố cục FXML (`app/src/main/resources/circuitsim/app/*.fxml`)
+
+Cả ba tệp dùng namespace `http://javafx.com/javafx/21` (mở trực tiếp được bằng Scene Builder 21–25 mà không cảnh báo phiên bản), chỉ dùng control chuẩn của JavaFX (không dùng custom tag cần import JAR) và khai báo `stylesheets="@app.css"` ngay trên nút gốc.
+
+| Tệp | Gốc & Controller | Nội dung chính |
+|---|---|---|
+| `main.fxml` | `BorderPane` · `MainController` | `ToolBar` trên cùng, `SplitPane` trung tâm nhúng `palette.fxml` (`fx:id="palette"`), `SplitPane` dọc gồm `<StackPane fx:id="canvasHost" />` (nơi gắn `SchematicCanvas` lúc chạy) và `TabPane` tab `Problems`, `ScrollPane` chứa `properties.fxml` (`fx:id="properties"`), thanh trạng thái `HBox` dưới cùng. |
+| `palette.fxml` | `VBox` · `PalettePane` | `prefWidth="210.0"`, `spacing="6.0"`, padding 8, nhãn `Parts` (`.pane-title`) và `<TreeView fx:id="tree" showRoot="false" VBox.vgrow="ALWAYS" />`. |
+| `properties.fxml` | `VBox` (`fx:id="container"`) · `PropertiesPane` | `prefWidth="250.0"`, `spacing="8.0"`, padding 8, cùng hai nhãn hướng dẫn tĩnh hiển thị mặc định khi chưa có part được chọn hoặc khi mở bằng Scene Builder. |
+
+### `app/src/main/resources/circuitsim/app/app.css`
+
+Stylesheet được gắn qua `stylesheets="@app.css"` ngay trên nút gốc của `main.fxml`, `palette.fxml` và `properties.fxml` để áp dụng đồng nhất cả lúc chạy lẫn khi xem trước trong Scene Builder. CSS tác động control và pane, nét vẽ GraphicsContext có bảng màu riêng.
+
+| Selector | Quy tắc và vị trí |
+|---|---|
+| `.root` | Font 13px dùng chung |
+| `.pane-title` | Đậm 14px cho tiêu đề palette và properties |
+| `.muted` | #6b7280, 12px cho gợi ý và hint |
+| `.error-text` | #c92a2a, 12px cho lỗi trường nhập |
+| `.invalid` | Viền #c92a2a rộng 1.5, do showError thêm/xóa |
+| `.state-label` | Đậm, padding 0 8 0 8 |
+| `.time-label` | monospace, padding 0 8 0 8 |
+| `.status-bar` | Padding 3 8 3 8, nền #f1f3f5, viền #dee2e6 rộng 1 0 0 0 |
+| `.palette-folder` | Chữ đậm trên ô nhóm |
+| `.problem-error` | Chữ đậm #c92a2a |
+| `.problem-warning` | Chữ đậm #b35c00 |
+
+## 4. Hợp đồng bàn giao
+
+| Nơi giao | Dữ liệu và ảnh hưởng |
+|---|---|
+| PalettePane → SchematicCanvas | PartDef.id, không phải tên hiển thị. beginPlace chỉ đổi công cụ. Click mới tạo Component bằng Edits.place. |
+| SchematicCanvas → Edits | Điểm và delta nguyên theo ô. Dây theo giá trị. move có thể tách chữ T, thêm cầu hoặc thay thứ tự dây. Không dùng lại wire index cũ. |
+| PropertiesPane → Document | Chuỗi raw hợp lệ, ID tra lại trước khi thay. PROPERTY bắt buộc làm mất hiệu lực phiên đã compile ngay cả khi revision khớp. |
+| Document → CircuitCompiler | check trên circuit sống chỉ chẩn đoán. compile trên copy tạo phiên, cảnh báo không chặn chạy. |
+| CompiledCircuit → UI | Dùng cùng snapshot và connectivity. Logic null là thiếu miền số, Z là trạng thái có thật. NaN thành —. switches chỉ có các ID cho phép toggle. |
+| SimulationException → ProblemCell | message, hint và culprit. Chuỗi mô tả node không nhất thiết là ID. Không suy ra lỗi ở một part cụ thể nếu chọn Problems không thấy phần tử. |
+
+**Ba chuỗi để kiểm tra khi sửa UI**
+
+1. Đang PAUSED ở revision 7, nhập 2k cho R1 rồi Enter. updateComponent giữ 7, listener PROPERTY reset đưa revision của sim về −1 và latest về null. Lần Run kế tiếp biên dịch lại dù doc vẫn ở 7. Nếu chỉ thấy số đo cũ, kiểm listener và đường ghi trực tiếp vào circuit.
+2. Đang RUNNING, click thân logic-switch không Shift. pressed chọn part, chưa thay mức. released không có delta gọi sim.toggle. Core xử lý sự kiện tới giờ hiện tại và latest thay đổi. Frame sau vẽ dây theo mức tổng hợp. Nếu click đúng chân thì bắt đầu dây. Với switch analog, hình có thể đổi trước số đo đến bước tiếp.
+3. Kéo R1 một ô rồi Escape. preview tăng revision và reset mô phỏng. cancelOperation preview bản cũ và chọn lại, hình trở về chỗ cũ nhưng revision vẫn tăng. Không có undo lịch sử mô phỏng. Chi phí mỗi delta gồm copy, Edits.move, listener check, có thể dựng lại Connectivity và nhiều lần redraw/rebuild.
+
+## 5. Trường hợp biên, lỗi và kiểm thử
+
+Chạy `./gradlew :app:test`. Hai lớp dưới không tạo Stage, không phát sự kiện chuột thật và không chạy timer.
+
+### `app/src/test/java/circuitsim/app/DocumentTest.java`
+
+- L16 · `final class DocumentTest`
+- L18 · `void loadResetsSelectionAndBumpsRevision()`
+- L38 · `void deleteDropsStaleSelection()`
+
+- `loadResetsSelectionAndBumpsRevision` đăng ký listener thu Change. edit đặt R1 rồi select và xác nhận singleSelectedPart. Lưu revision, xóa lịch sử thông báo, load mạch rỗng. Đòi danh sách component rỗng, hasSelection false, singleSelectedPart null, đúng một STRUCTURE và revision tăng. Nếu load gọi clearSelection công khai sẽ phát thêm SELECTION và làm sai assertion.
+- `deleteDropsStaleSelection` tạo rồi chọn R1. Xóa bằng doc.edit với Edits.delete, không gọi canvas.clearSelection. Sau edit phải không còn chọn và không có phần tử đơn. Điều này cô lập trách nhiệm dropStaleSelection trong Document.
+
+### `app/src/test/java/circuitsim/app/SymbolsTest.java`
+
+- L11 · `final class SymbolsTest`
+- L12 · `private static String caption(String type, String value)`
+- L19 · `void captionAddsTheUnitOnlyWhenNoneWasTyped()`
+
+`caption(type,value)` của test tạo Circuit mới, đặt part tại gốc, lấy mainValue, thay property trên bản sao và gọi Symbols.caption với NONE. Mỗi lần tạo lại mạch nên hậu tố ID luôn 1.
+
+`captionAddsTheUnitOnlyWhenNoneWasTyped` kiểm sáu trường hợp. Bốn chuỗi đã có đơn vị giữ nguyên cả chữ thường. Hai chuỗi chỉ có tiền tố cần bổ sung đơn vị.
+
+| Loại | Nhập | Kết quả chính xác | Lý do |
+|---|---|---|---|
+| capacitor | 10uf | `C1 10uf` | u là tiền tố, f là đơn vị |
+| dc-voltage | 5v | `V1 5v` | v đã là volt |
+| ac-voltage | 1khz | `V1 1khz` | mainValue là frequency |
+| resistor | 100ohms | `R1 100ohms` | nhận từ ohms |
+| resistor | 4.7k | `R1 4.7kΩ` | chỉ có kilo |
+| capacitor | 10f | `C1 10fF` | f đơn lẻ được parse thành femto |
+
+**Kiểm tra thủ công bổ sung, chưa được ba test trên xác nhận**
+
+| Thao tác | Dấu hiệu cần quan sát |
+|---|---|
+| Sửa một giá trị khi pause, sau đó Run | Không còn số đo của phiên cũ, thời gian chạy lại từ đầu. |
+| Giữ Space, kéo rồi nhả. Lặp bằng cách chỉ nhấn nhả. | Lần đầu chỉ pan, lần sau Run/Pause. Thử mất focus và nhập Space trong TextField. |
+| Kéo từ chân tới giữa một dây, rồi tạo hai dây chỉ cắt ở nội đoạn | Chữ T có chấm, giao cắt thuần không có chấm. Kiểm sau khi xoay và zoom. |
+| Chạy mạch có nhiều bước, stopTime không chia hết cho dt | Có thể vượt mốc dưới một bước trong trường hợp bước đều. 8 ms không bảo đảm toàn frame dưới 8 ms. |
+| Tạo lỗi khi chạy rồi chọn dòng lỗi | latest=null, giữ nhãn thời gian cũ, không đọc connectivity cũ cho số đo. Run tiếp buộc biên dịch lại. |
+| Xoay FF đủ bốn hướng, đổi zoom từ 0.25 đến 4 | Nhãn CLK và chân phải theo tọa độ registry, chữ không xoay ngược. Kiểm cả các vòng chân lẻ và vùng bắt chuột. |
+
