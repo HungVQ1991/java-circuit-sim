@@ -2,7 +2,7 @@
 
 ## 1. Vai trò kiến trúc và đồ thị phụ thuộc
 
-Trong `settings.gradle.kts`, dự án `circuitsim` gồm ba module, dùng Foojay resolver 1.0.0. `build.gradle.kts` ở gốc cấu hình Java **25**, UTF-8, `-Xlint:all,-serial,-this-escape`, Maven Central, JUnit BOM 5.14.5, Jupiter và launcher chạy qua JUnit Platform. `app/build.gradle.kts` dùng `implementation(project(":core"))`, `core/build.gradle.kts` dùng `java-library` và `api(project(":engine"))` nên App thấy cả kiểu Engine. `engine/build.gradle.kts` chỉ có chú thích, nhận plugin Java từ gốc. Chiều phụ thuộc biên dịch là **:app → :core → :engine**. Bản ZIP mang mã commit `f64a26dab73e5dbcd9373598b6b9593b073daf65`. Các số dòng dưới đây tính từ 1 trong bản ZIP, tính cả chú thích. Các danh sách khai báo giữ tên và kiểu tham số, lược thân hàm và annotation. Trường của record là final, có accessor cùng tên. `final` trên tham chiếu không khóa nội dung đối tượng.
+Trong `settings.gradle.kts`, dự án `circuitsim` gồm ba module, dùng Foojay resolver 1.0.0. `build.gradle.kts` ở gốc cấu hình Java **25**, UTF-8, `-Xlint:all,-serial,-this-escape`, Maven Central, JUnit BOM 5.14.5, Jupiter và launcher chạy qua JUnit Platform. `app/build.gradle.kts` dùng `implementation(project(":core"))`, `core/build.gradle.kts` dùng `java-library`, `api(project(":engine"))` và `implementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")` nên App thấy cả kiểu Engine. `engine/build.gradle.kts` chỉ có chú thích, nhận plugin Java từ gốc. Chiều phụ thuộc biên dịch là **:app → :core → :engine**. Bản ZIP mang mã commit `f64a26dab73e5dbcd9373598b6b9593b073daf65`. Các số dòng dưới đây tính từ 1 trong bản ZIP, tính cả chú thích. Các danh sách khai báo giữ tên và kiểu tham số, lược thân hàm và annotation. Trường của record là final, có accessor cùng tên. `final` trên tham chiếu không khóa nội dung đối tượng.
 
 Trong `circuitsim.core`, `model` giữ dữ liệu hình học và chuỗi nhập. `parts` diễn giải chúng bằng định nghĩa chân, thuộc tính và factory Engine. `edit` dùng cả hai để sửa mạch. `netlist` biến mạch thành đồ thị rồi gán chỉ số cho hai bộ mô phỏng. `Circuit` không phát sự kiện. App bọc thay đổi bằng `Document`. Không kiểu nào ở đây cần JavaFX.
 
@@ -28,7 +28,7 @@ Mũi tên trên diễn tả luồng dữ liệu. Điểm đặt breakpoint khi k
 |---|---|---|
 | Circuit | Chủ sở hữu danh sách trực tiếp | Thứ tự component và wire có ý nghĩa. Sao chép trước khi kéo thử hoặc biên dịch. |
 | Component, Point, Wire, SimulationSettings | Tạo giá trị mới | Vị trí nguyên theo ô. Hướng tính theo phần tư vòng. Không có ID riêng cho dây. |
-| PartDef, PropertyDef, PinDef | Đăng ký một lần khi nạp Parts | Thứ tự chân là hợp đồng với builder, Symbols và trình kiểm tra. |
+| PartDef, PropertyDef, PinDef | Đăng ký một lần khi nạp Parts (`PropertyDef` nạp từ `part-properties.json` qua Jackson) | Thứ tự chân là hợp đồng với builder, Symbols và trình kiểm tra. |
 | Connectivity, Run | Dựng lại cho từng cấu trúc | Wire index chỉ hợp lệ với đúng danh sách đã phân tích. Run giữ bộ đếm nên chỉ dùng một lần. |
 | CompiledCircuit, Binding | Một luồng điều khiển phiên chạy | Element mang trạng thái riêng. Đổi công tắc lúc chạy không ghi ngược thuộc tính ban đầu. |
 | Problem, Result, Snapshot | Công bố qua bản sao cấu trúc | Result vẫn trỏ tới phiên chạy có thể thay đổi. Snapshot chụp số đo độc lập. |
@@ -141,16 +141,22 @@ Ví dụ dây (4,0)–(10,0) có nhánh tại (7,0). Kéo đầu trái xuống 2
 
 ### `core/src/main/java/circuitsim/core/parts/PropertyDef.java`
 
-- L5 · `public record PropertyDef(String key, String label, String defaultValue, String unit, Kind kind, List<String> choices)`
-- L6 · `public enum Kind`
-- L13 · `public PropertyDef`
-- L17 · `static PropertyDef number(String key, String label, String def, String unit)`
-- L21 · `static PropertyDef positive(String key, String label, String def, String unit)`
-- L25 · `static PropertyDef flag(String key, String label, boolean def)`
-- L29 · `static PropertyDef choice(String key, String label, List<String> choices)`
-- L33 · `public String validate(String text)`
+- L6 · `public record PropertyDef(String key, String label, String defaultValue, String unit, Kind kind, List<String> choices)`
+- L7 · `public enum Kind`
+- L14 · `public PropertyDef`
+- L27 · `public String validate(String text)`
 
-`number` nhận mọi số hữu hạn do Values đọc được, `positive` thêm điều kiện $v>0$. `flag` lưu mặc định dạng true/false. `choice` lấy phần tử đầu, danh sách rỗng gây lỗi. Tất cả sao choices. `validate` báo chuỗi lỗi nếu null, strip hai đầu, so BOOLEAN đúng chữ thường và CHOICE đúng chữ hoa/thường. Kiểu số chuyển lỗi parse thành thông báo. Trả null khi hợp lệ. Đơn vị chỉ phục vụ hiển thị.
+Compact constructor kiểm tra `Objects.requireNonNull` cho `key`, `label`, `kind`, `defaultValue`; chuẩn hóa `unit` null thành `""` và `choices` null thành `List.of()` (ngược lại sao bằng `List.copyOf`). Với `Kind.CHOICE`, constructor chặn danh sách rỗng bằng `IllegalArgumentException` và tự gán `defaultValue = choices.getFirst()` khi thiếu. Nhờ vậy Jackson có thể deserialize trực tiếp từng phần tử JSON vào record `PropertyDef` mà không cần DTO trung gian hay 4 factory method cũ (`number`, `positive`, `flag`, `choice`). `validate` báo chuỗi lỗi nếu null, strip hai đầu, so `BOOLEAN` đúng chữ thường và `CHOICE` đúng chữ hoa/thường; kiểu số chuyển lỗi parse từ `Values.parse` thành thông báo, trả null khi hợp lệ. Đơn vị chỉ phục vụ hiển thị.
+
+### `core/src/main/java/circuitsim/core/parts/PartPropertiesLoader.java` và `part-properties.json`
+
+- L14 · `final class PartPropertiesLoader`
+- L15 · `private static final String RESOURCE = "/circuitsim/core/parts/part-properties.json"`
+- L16 · `private static final TypeReference<Map<String, List<PropertyDef>>> SCHEMA = new TypeReference<>() {}`
+- L18 · `private PartPropertiesLoader()`
+- L20 · `static Map<String, List<PropertyDef>> load()`
+
+Tệp `core/src/main/resources/circuitsim/core/parts/part-properties.json` (UTF-8, giữ nguyên ký tự `Ω` của điện trở) lưu cấu hình thuộc tính cho toàn bộ 22 loại linh kiện dưới dạng `{ "<partId>": [ { key, label, defaultValue, unit, kind, choices? } ] }`. `load()` mở resource từ classpath (ném `IllegalStateException` nếu thiếu), parse bằng `new ObjectMapper().readValue(in, SCHEMA)`, sao chép sang `LinkedHashMap` chỉ đọc kèm `List.copyOf` từng danh sách và chạy `p.validate(p.defaultValue())` ngay khi nạp để phát hiện sớm mặc định sai. Lỗi đọc I/O được bọc thành `UncheckedIOException`.
 
 ### `core/src/main/java/circuitsim/core/parts/Values.java`
 
@@ -217,40 +223,41 @@ Sao pins/properties, clone bounds và từng hàng dcPaths ở đầu vào và a
 
 ### `core/src/main/java/circuitsim/core/parts/Parts.java`
 
-- L35 · `public final class Parts`
-- L36 · `public static final String GROUND = "ground"`
-- L37 · `public static final String VOLTAGE_PROBE = "voltage-probe"`
-- L38 · `public static final String AMMETER = "ammeter"`
-- L39 · `public static final String LAMP = "lamp"`
-- L40 · `public static final String LED = "led"`
-- L42 · `public static final Map<String, Double> LED_COLORS`
-- L45 · `private static final Map<String, PartDef> BY_ID = new LinkedHashMap<>()`
-- L46 · `private static final int[][] TWO_PIN_PATH = {{0, 1}}`
-- L47 · `private static final int[][] NO_PATH = {}`
-- L48 · `private static final int[] TWO_PIN_BOUNDS = {0, -1, 4, 1}`
-- L50 · `private Parts()`
-- L52 · `public static Collection<PartDef> all()`
-- L54 · `public static Optional<PartDef> find(String id)`
-- L56 · `public static PartDef get(String id)`
-- L62 · `private static void register(PartDef d)`
-- L66 · `private static Binding fixed(AnalogElement e)`
-- L68 · `public AnalogElement measured()`
-- L72 · `private static Binding twoPinSource(BuildContext ctx, Function<BuildContext, Waveform> waveform)`
-- L78 · `private static Binding gate(BuildContext ctx, Gate.Type type, int inputs)`
-- L85 · `private static final double LED_CURRENT_AT_VF = 0.01`
-- L86 · `private static final double LED_EXP_ARG_AT_VF = 30`
-- L88 · `private static double ledEmission(String color)`
-- L93 · `private static double ledSaturationCurrent()`
-- L97 · `static { … }`
-- L151 · `public AnalogElement measured()`
-- L152 · `public boolean toggleable()`
-- L153 · `public boolean isOn()`
-- L154 · `public void toggle(Simulator sim)`
-- L215 · `public boolean toggleable()`
-- L216 · `public boolean isOn()`
-- L217 · `public void toggle(Simulator sim)`
+- L31 · `public final class Parts`
+- L32 · `public static final String GROUND = "ground"`
+- L33 · `public static final String VOLTAGE_PROBE = "voltage-probe"`
+- L34 · `public static final String AMMETER = "ammeter"`
+- L35 · `public static final String LAMP = "lamp"`
+- L36 · `public static final String LED = "led"`
+- L38 · `public static final Map<String, Double> LED_COLORS`
+- L41 · `private static final Map<String, PartDef> BY_ID = new LinkedHashMap<>()`
+- L42 · `private static final int[][] TWO_PIN_PATH = {{0, 1}}`
+- L43 · `private static final int[][] NO_PATH = {}`
+- L44 · `private static final int[] TWO_PIN_BOUNDS = {0, -1, 4, 1}`
+- L46 · `private Parts()`
+- L48 · `public static Collection<PartDef> all()`
+- L50 · `public static Optional<PartDef> find(String id)`
+- L52 · `public static PartDef get(String id)`
+- L58 · `private static void register(PartDef d)`
+- L62 · `private static List<PropertyDef> propertiesFor(Map<String, List<PropertyDef>> defs, String id)`
+- L68 · `private static Binding fixed(AnalogElement e)`
+- L70 · `public AnalogElement measured()`
+- L74 · `private static Binding twoPinSource(BuildContext ctx, Function<BuildContext, Waveform> waveform)`
+- L80 · `private static Binding gate(BuildContext ctx, Gate.Type type, int inputs)`
+- L87 · `private static final double LED_CURRENT_AT_VF = 0.01`
+- L88 · `private static final double LED_EXP_ARG_AT_VF = 30`
+- L90 · `private static double ledEmission(String color)`
+- L95 · `private static double ledSaturationCurrent()`
+- L99 · `static { … }`
+- L149 · `public AnalogElement measured()`
+- L150 · `public boolean toggleable()`
+- L151 · `public boolean isOn()`
+- L152 · `public void toggle(Simulator sim)`
+- L211 · `public boolean toggleable()`
+- L212 · `public boolean isOn()`
+- L213 · `public void toggle(Simulator sim)`
 
-`BY_ID` là LinkedHashMap riêng. `register` put rồi ném IllegalStateException nếu trùng khi khởi tạo lớp. `all` là view chỉ đọc theo thứ tự đăng ký, `find` trả Optional, `get` ném IllegalArgumentException nếu thiếu. `fixed` chỉ override measured. `twoPinSource` tạo VoltageSource bằng waveform factory, add rồi fixed. `gate` dùng các chân đầu làm input và chân ngay sau làm output. Bảng dùng dấu ★ chỉ mainValue, + sau khóa nghĩa là POSITIVE. Các chân đôi mặc định ở (0,0),(4,0), bounds [0,−1,4,1]. Đường DC 01 nghĩa là `{{0,1}}`. Ký hiệu ∅ tương ứng NO_PATH.
+Trong khối `static`, `Parts` gọi `PartPropertiesLoader.load()` đúng một lần và lấy danh sách thuộc tính qua `propertiesFor(props, id)` cho đủ 22 loại linh kiện (ném `IllegalStateException` nếu JSON thiếu khóa cho bất kỳ part ID nào). `BY_ID` là LinkedHashMap riêng. `register` put rồi ném IllegalStateException nếu trùng khi khởi tạo lớp. `all` là view chỉ đọc theo thứ tự đăng ký, `find` trả Optional, `get` ném IllegalArgumentException nếu thiếu. `fixed` chỉ override measured. `twoPinSource` tạo VoltageSource bằng waveform factory, add rồi fixed. `gate` dùng các chân đầu làm input và chân ngay sau làm output. Bảng dùng dấu ★ chỉ mainValue, + sau khóa nghĩa là POSITIVE. Các chân đôi mặc định ở (0,0),(4,0), bounds [0,−1,4,1]. Đường DC 01 nghĩa là `{{0,1}}`. Ký hiệu ∅ tương ứng NO_PATH.
 
 | ID / prefix | Chân theo thứ tự và thuộc tính | Builder và đường DC |
 |---|---|---|
@@ -524,6 +531,15 @@ Chạy từ gốc dự án bằng `./gradlew :core:test`. Các mục dưới di�
 - `rejectsInvalidInputWithMessage` 4.7x phải gợi ý 4.7k. Chuỗi rỗng và k thiếu số phải ném lỗi.
 - `propertyRules` R cho phép 4.7k, từ chối 0, −1k, abc, null. CHOICE nhận red có khoảng trắng.
 - `formatsReadably` kiểm 4.70 kΩ, −12.0 mA, 100 µF, 0 có/không đơn vị, NaN và vô cực. 999.6 Ω và 0.9996 V phải đổi bậc trước khi làm tròn.
+
+### `core/src/test/java/circuitsim/core/PartPropertiesTest.java`
+
+- L15 · `final class PartPropertiesTest`
+- L17 · `void loadsAllPartsWithValidDefaults()`
+- L27 · `void parsesAnalogAndSourceProperties()`
+- L48 · `void parsesChoiceBooleanDelayAndEmptyProperties()`
+
+Ba test xác nhận `Parts` nạp đủ 22 loại linh kiện với mọi `defaultValue` hợp lệ qua `validate(...)`, đối chiếu chi tiết `resistor` (`resistance`, `POSITIVE`, `"1k"`, `"Ω"`), `capacitor`, `ac-voltage`, và kiểm `CHOICE` (`led.color` gồm 5 màu), `BOOLEAN` (`switch.closed`, `logic-switch.on`), `delay` (`POSITIVE`, `"10n"`, `"s"` trên 7 phần tử logic) cũng như các linh kiện không có thuộc tính (`ground`, `ammeter`, `voltage-probe`, `lamp`).
 
 **Khoảng trống kiểm thử.** Nên kiểm riêng duplicate ID, hai output cùng ID, mảng trả về bị sửa, wire trùng giá trị và thay đổi thứ tự dây sau khi biên dịch. Các test trên không đảm bảo bảo toàn mọi topology khi đường mới đi ngang đỉnh của mạch khác.
 

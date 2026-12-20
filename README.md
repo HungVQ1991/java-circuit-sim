@@ -22,13 +22,13 @@ Other tasks:
 | Module | Contents | Depends on |
 |---|---|---|
 | `engine` | Simulation engine, no UI: MNA analog solver (dense LU, backward-Euler companion models, Newton-Raphson with junction limiting, step halving), event-driven 4-state logic engine (0, 1, X, Z) | — |
-| `core` | Circuit model (immutable parts and wires), part catalogue (`Parts`), connectivity and pre-run checks (`CircuitCompiler`), editing operations | engine |
+| `core` | Circuit model (immutable parts and wires), part catalogue (`Parts`, properties loaded from `part-properties.json` via Jackson), connectivity and pre-run checks (`CircuitCompiler`), editing operations | engine |
 | `app` | JavaFX window (Scene Builder–compatible FXML layouts): palette, schematic canvas, properties, problems, UI-thread simulation (`AnimationTimer`) | core |
 
 ### Adding a part
 
 1. If it needs new behaviour, subclass `AnalogElement` or `DigitalElement` in `engine` (the solver does not change).
-2. Register a `PartDef` in `core/.../parts/Parts.java`: pins, properties with validation, and how to build engine elements.
+2. Define its properties in `core/.../parts/part-properties.json` and register a `PartDef` in `core/.../parts/Parts.java` (pins, bounds, and engine builder).
 3. Register its symbol renderer in `app/.../Symbols.java` (`RENDERERS`, using SVG path constants for static geometry or a dedicated draw method for dynamic state).
 
 ## What is implemented
