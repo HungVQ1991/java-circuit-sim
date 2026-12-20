@@ -55,16 +55,15 @@ Không có đồng bộ. Đặc biệt `AnalogSolver.current` tạm đổi st.x 
 - L6 · `protected int branch = -1`
 - L8 · `protected AnalogElement(String name, int... nodes)`
 - L13 · `public String name()`
-- L15 · `public int[] nodes()`
-- L17 · `public int branchCount()`
-- L19 · `final void assignBranch(int first)`
-- L21 · `public abstract void stamp(Mna m, AnalogState s)`
-- L23 · `public boolean isNonlinear()`
-- L25 · `public void accept(AnalogState s)`
-- L27 · `public void reset()`
-- L29 · `public abstract double current(AnalogState s)`
+- L15 · `public int branchCount()`
+- L17 · `final void assignBranch(int first)`
+- L19 · `public abstract void stamp(Mna m, AnalogState s)`
+- L21 · `public boolean isNonlinear()`
+- L23 · `public void accept(AnalogState s)`
+- L25 · `public void reset()`
+- L27 · `public abstract double current(AnalogState s)`
 
-Constructor lưu name, clone nodes vào n. `nodes` clone khi trả, `name` đọc tên. Không kiểm tra miền node. `branch` khởi tạo −1, `branchCount` mặc định 0, `assignBranch` ghi chỉ số nhánh đầu tiên do solver cấp. Không tự cộng N trước khi truyền cho branchRow. `isNonlinear` mặc định false. `stamp` đóng góp ma trận tại nghiệm đoán, `accept` mặc định rỗng, `reset` mặc định rỗng, `current` bắt buộc định nghĩa chiều dòng. Cờ phi tuyến và số nhánh được đọc khi dựng solver nên phải ổn định trong suốt phiên.
+Constructor lưu name, clone nodes vào trường `protected final int[] n`. Các lớp cùng package như `AnalogSolver` truy cập trực tiếp `n`, không qua getter `nodes()`. `name` đọc tên. Không kiểm tra miền node. `branch` khởi tạo −1, `branchCount` mặc định 0, `assignBranch` ghi chỉ số nhánh đầu tiên do solver cấp. Không tự cộng N trước khi truyền cho branchRow. `isNonlinear` mặc định false. `stamp` đóng góp ma trận tại nghiệm đoán, `accept` mặc định rỗng, `reset` mặc định rỗng, `current` bắt buộc định nghĩa chiều dòng. Cờ phi tuyến và số nhánh được đọc khi dựng solver nên phải ổn định trong suốt phiên.
 
 ### `engine/src/main/java/circuitsim/engine/analog/AnalogState.java`
 
@@ -405,7 +404,7 @@ Constructor chuyển message cho Exception, lưu hint và culprit final, không 
 
 - Core phải cung cấp names[0] cho đất và đủ tên cho mọi node dương. Đảm bảo chỉ số hợp lệ trước constructor. Cần phân biệt số net hình học và node Engine. Nhiều net đất rời đều thành 0.
 - Core kiểm vòng nguồn áp, ammeter và output opamp. Cuộn cảm không có cờ sourceLike dù stamp DC là ngắn mạch. GMIN không xử lý được hai ràng buộc nguồn phụ thuộc tuyến tính. Giữ nhánh phát hiện singular ngay cả khi compiler báo ok.
-- `Simulator.solveOperatingPoint` ổn định digital trước DC. `Simulator.step` gọi advance rồi mới lấy time để chạy digital. `SimulationController` khi Run lấy snapshot sau reset và bước trực tiếp, vì vậy cần test cả chuỗi có và không có solveDc.
+- `Simulator.step(dt)` gọi analog `advance(dt)` trước, đọc lại `analog.time()`, chạy `digital.runUntil(nextTime)` rồi mới gán `time = nextTime`. `SimulationController` khi Run lấy snapshot sau reset và bước trực tiếp bằng `step`.
 - Binding giữ instance dùng đo. `CompiledCircuit.toggle` chỉ thay closed của Switch, `snapshot` trước step kế tiếp vẫn dùng solvedClosed. Không đổi tên hay thứ tự chân nếu chưa đồng bộ Parts, phép đo và test.
 - Khi thêm phần tử động, xác định chiều dòng, số branch, stamp DC, stamp quá độ, dữ liệu chỉ ghi sau accept và ý nghĩa current sau reset. Kiểm với một chân nối đất và cả hai chân khác đất để phát hiện sai dấu.
 

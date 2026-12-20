@@ -33,7 +33,7 @@ flowchart TD
 | shownSnapshot, spaceDown, uiTimer, các control | MainController | So identity để tránh vẽ lại khi paused. Không dùng equality theo nội dung. |
 | connectivityRevision, connectivity, zoom, pan, tool, gesture | SchematicCanvas | Cache topology gắn revision. Điểm lưới và tọa độ pixel không dùng lẫn nhau. |
 | readingUpdaters, valueRefreshers | PropertiesPane | Hai danh sách callback có vòng đời bằng form đang hiển thị, xóa trong rebuild. |
-| Readings, NONE | Symbols | Đối tượng đọc của lần vẽ gắn với một snapshot hoặc giá trị thiếu. |
+| Readings, NONE, RENDERERS | Symbols | Đối tượng đọc của lần vẽ gắn với một snapshot hoặc giá trị thiếu; `RENDERERS` (`Map<String, Renderer>`) ánh xạ ID linh kiện sang renderer tương ứng. |
 
 Trong luồng chạy này, handler JavaFX, listener đồng bộ, solve, chụp snapshot và vẽ đều chạy trên JavaFX Application Thread. Không có worker, khóa, hàng đợi đổi thread hoặc kiểm tra isFxApplicationThread. `Platform.runLater` chỉ hoãn fit và focus. Một bước giải dài vẫn chặn toàn bộ giao diện. Các field final kiểu control, collection và Canvas vẫn có nội dung thay đổi. Các khai báo bên dưới cho biết tham chiếu nào có thể thay thế.
 
@@ -141,7 +141,7 @@ stateDiagram-v2
  PAUSED --> STOPPED: reset
 ```
 
-- `run` bỏ qua khi đang RUNNING. `ensureCompiled` tái dùng nếu compiled khác null, revision trùng và state khác FAILED. Nếu không thì reset(null) **phát STOPPED trước**, compile(circuit.copy()). Lỗi biên dịch phát STOPPED với problems, không chạy. Thành công lưu compiled, revision, snapshot đầu và problems. Không gọi solveOperatingPoint. run gán targetTime=compiled.time() rồi phát RUNNING. Resume bỏ phần thời gian còn nợ.
+- `run` bỏ qua khi đang RUNNING. `ensureCompiled` tái dùng nếu compiled khác null, revision trùng và state khác FAILED. Nếu không thì reset(null) **phát STOPPED trước**, compile(circuit.copy()). Lỗi biên dịch phát STOPPED với problems, không chạy. Thành công lưu compiled, revision, snapshot đầu và problems. `run` gán `targetTime = compiled.time()` rồi phát RUNNING. Resume bỏ phần thời gian còn nợ.
 - `pause` chỉ đổi từ RUNNING, giữ latest và compiled. `reset` xóa compiled/latest, revision về −1 và targetTime về 0, phát STOPPED với danh sách rỗng và thông báo tùy chọn. Không gọi lại reset trên đồ thị cũ. `shutdown` gọi reset(null).
 - `toggle` chỉ chạy khi active và có compiled. Gọi compiled.toggle rồi lấy snapshot mới, kể cả khi PAUSED. Bắt SimulationException qua fail. Không tự phát stateChanged khi thành công, cũng không kiểm revision trong phương thức này.
 - `setState` hai đối số chuyển tiếp danh sách cũ sang overload ba đối số. Ghi state, sao list rồi gọi Listener.stateChanged đồng bộ. `fail` xóa latest, gom culprit nếu khác null, chuyển hint null thành chuỗi rỗng, thay toàn bộ problems bằng một Problem.error, phát FAILED, giữ compiled và revision. `unexpected` biến RuntimeException thành SimulationException với culprit null.
@@ -425,68 +425,80 @@ $$
 5. `drawNodeVoltages` chỉ khi showVoltages và có snapshot. Duyệt dây, giữ một nhãn mỗi net analog bằng HashSet done, bỏ ground. Nhãn ở giữa **đoạn đầu của dây đầu tiên**, dịch (+3,−2) px. Font $f=\max(9,0.65s)$, nền trắng alpha 0.8 rộng $0.62f\cdot\mathrm{length}+4$, cao $1.25f$, chữ #6b4fbb. Net chỉ có chân trùng mà không dây thì không có nhãn này.
 6. Ghost PLACE khi chuột trong pane dùng Component ID ?, mặc định registry, Symbols.NONE, màu chọn và alpha 0.55. Dây nháp sao danh sách rồi thêm góc và mouseGrid tạm, dash [6,4], chấm đích đường kính 8 px. WIRE chưa có tuyến vẽ vòng 10 px khi chuột bên trong. Band tô màu chọn alpha 0.08 và viền 1 px. Cuối cùng nếu không có cả dây lẫn part, vẽ gợi ý giữa màn hình font 15 màu #7a8291.
 
-Dòng gợi ý mạch rỗng nhắc kéo từ palette và File menu. Trong bản này palette xử lý click/Enter và cửa sổ không tạo File menu. Khi kiểm thử hãy bám theo handler thực tế.
+Khi mạch rỗng (không có dây lẫn part), `SchematicCanvas.java:823` hiển thị dòng gợi ý `"Click a part on the left, then click here to place it."` bám đúng thao tác chọn linh kiện từ palette.
 
 ### `app/src/main/java/circuitsim/app/Symbols.java`
 
-- L18 · `final class Symbols`
-- L19 · `interface Readings`
-- L20 · `Logic logic(Component c, int pin)`
-- L22 · `double voltage(Component c, int pin)`
-- L24 · `double current(String componentId)`
-- L26 · `Boolean switchOn(String componentId)`
-- L29 · `static final Readings NONE`
-- L30 · `public Logic logic(Component c, int pin)`
-- L32 · `public double voltage(Component c, int pin)`
-- L34 · `public double current(String id)`
-- L36 · `public Boolean switchOn(String id)`
-- L39 · `static final Color LAMP_ON = Color.web("#f5c400")`
-- L40 · `static final Color HIGH = Color.web("#1f9d55")`
-- L41 · `static final Color UNKNOWN = Color.web("#d64545")`
-- L43 · `private Symbols()`
-- L45 · `static void draw(GraphicsContext g, Component c, Readings r, Color ink)`
-- L167 · `private static Color ledColor(String name)`
-- L177 · `private static void leads(GraphicsContext g, double from, double to)`
-- L182 · `private static void resistor(GraphicsContext g)`
-- L189 · `private static void capacitor(GraphicsContext g)`
-- L195 · `private static void inductor(GraphicsContext g)`
-- L200 · `private static void sourceCircle(GraphicsContext g)`
-- L205 · `private static void plusMinus(GraphicsContext g)`
-- L213 · `private static void diode(GraphicsContext g)`
-- L219 · `private static void andGate(GraphicsContext g)`
-- L233 · `private static void orGate(GraphicsContext g, boolean exclusive)`
-- L252 · `private static void box(GraphicsContext g, PartDef def, Color ink)`
-- L269 · `static void label(GraphicsContext g, String text, double x, double y, double size, Color color)`
-- L284 · `static String caption(Component c, Readings r)`
+- L19 · `final class Symbols`
+- L20 · `interface Readings`
+- L21 · `Logic logic(Component c, int pin)`
+- L23 · `double voltage(Component c, int pin)`
+- L25 · `double current(String componentId)`
+- L27 · `Boolean switchOn(String componentId)`
+- L31 · `@FunctionalInterface private interface Renderer`
+- L32 · `void draw(GraphicsContext g, Component c, Readings r, Color ink)`
+- L35 · `static final Readings NONE`
+- L36 · `public Logic logic(Component c, int pin)`
+- L38 · `public double voltage(Component c, int pin)`
+- L40 · `public double current(String id)`
+- L42 · `public Boolean switchOn(String id)`
+- L45 · `static final Color LAMP_ON = Color.web("#f5c400")`
+- L46 · `static final Color HIGH = Color.web("#1f9d55")`
+- L47 · `static final Color UNKNOWN = Color.web("#d64545")`
+- L49–L62 · 14 hằng SVG path: `RESISTOR_SVG`, `CAPACITOR_SVG`, `INDUCTOR_SVG`, `GROUND_SVG`, `OPAMP_SVG`, `AND_SVG`, `OR_SVG`, `XOR_SVG`, `BUFFER_SVG`, `NOT_SVG`, `DIODE_STROKE_SVG`, `DIODE_FILL_SVG`, `PLUS_MINUS_SVG`, `CLOCK_WAVE_SVG`
+- L64 · `private static final Map<String, Renderer> RENDERERS` (`Map.ofEntries(...)`, 22 loại linh kiện)
+- L89 · `private Symbols()`
+- L91 · `static void draw(GraphicsContext g, Component c, Readings r, Color ink)`
+- L100 · `private static void svg(GraphicsContext g, String path)`
+- L105 · `private static void strokeSvg(GraphicsContext g, String path)`
+- L110 · `private static void fillSvg(GraphicsContext g, String path)`
+- L115 · `private static void drawDcSource(GraphicsContext g)`
+- L120 · `private static void drawAcSource(GraphicsContext g)`
+- L132 · `private static void drawSwitch(GraphicsContext g, Component c, Readings r, Color ink)`
+- L144 · `private static void drawLed(GraphicsContext g, Component c, Readings r, Color ink)`
+- L159 · `private static void drawAmmeter(GraphicsContext g, Color ink)`
+- L164 · `private static void drawProbe(GraphicsContext g, Color ink)`
+- L170 · `private static void drawLogicSwitch(GraphicsContext g, Component c, Readings r, Color ink)`
+- L181 · `private static void drawClock(GraphicsContext g)`
+- L186 · `private static void drawLamp(GraphicsContext g, Component c, Readings r, Color ink)`
+- L202 · `private static void fallbackBox(GraphicsContext g, PartDef def)`
+- L207 · `private static Color ledColor(String name)`
+- L217 · `private static void sourceCircle(GraphicsContext g)`
+- L223 · `private static void plusMinus(GraphicsContext g)`
+- L229 · `private static void diode(GraphicsContext g)`
+- L234 · `private static void box(GraphicsContext g, PartDef def, Color ink)`
+- L251 · `static void label(GraphicsContext g, String text, double x, double y, double size, Color color)`
+- L266 · `static String caption(Component c, Readings r)`
 
-Lớp tiện ích constructor private. `Readings` tách hình vẽ khỏi controller. `NONE` trả null cho logic và switchOn, Double.NaN cho voltage và current. Không đồng nhất thiếu dữ liệu với LOW hay 0 V. `draw` tra Parts.get trước khi switch, đặt stroke và fill bằng ink, nét 0.1 ô. Nhánh default vẽ bounds cho ID đã đăng ký nhưng chưa có hình riêng. Type không có trong registry ném lỗi trước nhánh này.
+Lớp tiện ích constructor private, kết hợp **Strategy Registry** (`Map<String, Renderer> RENDERERS` đăng ký qua `Map.ofEntries(...)` cho đủ 22 loại linh kiện) và **JavaFX SVG path** (`GraphicsContext.appendSVGPath(String)` qua ba helper `svg`/`strokeSvg`/`fillSvg`, gọi `beginPath()` trước mỗi đường để không rò path cũ). Hình học tĩnh nằm ở các hằng `*_SVG`, còn các linh kiện có trạng thái động tách thành phương thức vẽ riêng. `Readings` tách hình vẽ khỏi controller; `NONE` trả null cho logic và switchOn, `Double.NaN` cho voltage và current (không đồng nhất thiếu dữ liệu với LOW hay 0 V). `draw` đặt stroke và fill bằng ink, nét 0.1 ô, tra `RENDERERS.get(c.type())` và gọi `fallbackBox(g, Parts.get(c.type()))` khi type đã đăng ký chưa có renderer riêng; type không tồn tại trong registry sẽ ném lỗi tại `Parts.get`.
 
-**Hình học cục bộ.** Mọi độ dài trong bảng tính theo ô. `leads(g,from,to)` nối (0,0) đến (from,0) và (to,0) đến (4,0). Tọa độ chân lấy theo PartDef, phần lớn hình trong draw dùng số cố định nên phải sửa đồng thời khi đổi bố trí chân.
+**Hình học cục bộ.** Mọi độ dài trong bảng tính theo ô. Tọa độ chân lấy theo PartDef, phần lớn hình dùng số cố định nên phải sửa đồng thời khi đổi bố trí chân.
 
 | Ký hiệu hoặc helper | Cách dựng |
 |---|---|
-| `resistor` | leads 1,3. Polyline có x = 1, 1.17, 1.5, 1.83, 2.17, 2.5, 2.83, 3. Hai đầu y=0, sáu điểm giữa xen kẽ −0.4 và 0.4. |
-| `capacitor` | leads 1.75,2.25 với hai bản đứng từ −0.8 đến 0.8. |
-| `inductor` | leads 1,3. Bốn cung OPEN 0…180°, khung cạnh 0.5 có gốc (1+0.5k,−0.25). |
-| `sourceCircle` và `plusMinus` | leads 1,3 và vòng tâm (2,0), bán kính 1. DC thêm dấu + tại (0.55,−0.6), − tại (3.45,−0.6), tạm đổi nét 0.07 rồi về 0.1. |
-| ac-voltage | Vòng như DC, thêm 21 điểm $x=1.4+1.2i/20$, $y=-0.4\sin(2\pi i/20)$ và dấu cực. |
-| ground | Đường đứng tới y=1 rồi ba thanh ngang tại y=1,1.35,1.7 với nửa độ rộng 0.8,0.5,0.2. |
-| switch | switchOn ưu tiên trước property closed. Tiếp điểm ở x=1,3 bán kính 0.15, cần từ (1.1,−0.1) tới (2.9,−0.1) khi đóng hoặc (2.7,−1) khi mở. Nhãn on/off tại (2,0.8). |
-| `diode` | leads 1.5,2.5, tam giác đặc đáy x=1.5, y=±0.6, đỉnh (2.5,0), vạch cathode x=2.5. |
-| led | Khi $I>10^{-3}$ A vẽ quầng tâm (2,0) bán kính 1, alpha $0.35+0.65\min(1,I/0.01)$. Vẽ diode rồi hai tia từ (2,−0.7),(2.5,−0.5) với vector $(0.6l,-l)$, l=0.9 khi sáng, 0.5 khi tắt. NaN không bật đèn. |
-| `ledColor` | green→LIMEGREEN, yellow→GOLD, blue→DODGERBLUE, white→LIGHTGRAY, còn lại kể cả null→RED. |
-| opamp | Tam giác (0.6,−2),(0.6,2),(3.6,0), input + ở (0,−1), − ở (0,1), output (4,0). |
-| ammeter, voltage-probe | Ammeter dùng sourceCircle với A ở tâm. Probe đi chéo tới (0.8,−0.8), vòng tâm (1.3,−1.3) bán kính 0.6, chữ V. |
-| `andGate` | Hai input y=±1, cạnh trái x=1, biên y=±1.5, hai arcTo bán kính 1.5 tạo đầu tròn đến x=3.5, output x=4. |
-| `orGate` | Input kéo tới x=1.35. Ba đường quadratic qua các điểm điều khiển (1.6,0),(2.8,1.5),(2.8,−1.5), đỉnh (3.5,0). exclusive=true cho XOR thêm đường từ (0.6,−1.5) qua control (1.2,0) tới (0.6,1.5). |
-| not, buffer | Tam giác (1,±1) tới (3.2,0). NOT thêm vòng đường kính 0.4, dây ra bắt đầu 3.6. BUFFER đi thẳng từ 3.2. |
-| logic-switch, clock | Hộp bo góc 2×2 tại (−1,−1), output (2,0). Switch lấy switchOn hoặc property on, HIGH tô xanh alpha 0.25, nhãn 1/0. Clock vẽ sáu điểm sóng vuông tại x=−0.6,0,0.6 và y=±0.4. |
-| lamp | Dây tới x=0.5, vòng tâm (1.5,0) bán kính 1. Chỉ HIGH tô LAMP_ON và thêm 8 tia góc $k\pi/4$, bán kính 1.15→1.45. Có logic thì ghi cả ký tự X hoặc Z. |
-| `box` cho dff, jkff | Hộp từ x=1 tới 4, y theo bounds. Chân x=0 đi sang cạnh trái, còn lại tới phải. Nhãn x=1.6 hoặc 3.4. CLK thay bằng dấu tam giác sâu 0.35 cao 0.6. Tên D FF hoặc JK FF tại (2.5,bottom−0.5). |
+| `resistor` | `strokeSvg(g, RESISTOR_SVG)`: dây dẫn `(0,0)-(1,0)` và `(3,0)-(4,0)`, đường gấp khúc qua `x = 1, 1.17, 1.5, 1.83, 2.17, 2.5, 2.83, 3` với biên độ `y = ±0.4`. |
+| `capacitor` | `strokeSvg(g, CAPACITOR_SVG)`: dây dẫn tới `x=1.75` và từ `2.25`, hai bản đứng `y = -0.8…0.8`. |
+| `inductor` | `strokeSvg(g, INDUCTOR_SVG)`: dây dẫn tới `x=1` và từ `3`, bốn cung tròn SVG `A0.25,0.25 0 0,1` nối tiếp nhau. |
+| `sourceCircle` và `plusMinus` | `sourceCircle` vẽ dây `0…1`, `3…4` và vòng tâm `(2,0)` bán kính 1. `plusMinus` tạm đổi nét `0.07`, vẽ `strokeSvg(g, PLUS_MINUS_SVG)` (dấu `+` tại `(0.55,-0.6)`, `−` tại `(3.45,-0.6)`) rồi khôi phục `0.1`. |
+| `drawDcSource` (`dc-voltage`) | Gọi `sourceCircle` rồi `plusMinus`. |
+| `drawAcSource` (`ac-voltage`) | Gọi `sourceCircle`, vẽ sóng sin 21 điểm $x=1.4+1.2i/20$, $y=-0.4\sin(2\pi i/20)$ rồi `plusMinus`. |
+| `ground` | `strokeSvg(g, GROUND_SVG)`: đường đứng tới `y=1` rồi ba thanh ngang tại `y=1, 1.35, 1.7` với nửa độ rộng `0.8, 0.5, 0.2`. |
+| `drawSwitch` (`switch`) | `switchOn` ưu tiên trước property `closed`. Tiếp điểm ở `x=1,3` bán kính `0.15`, cần từ `(1.1,-0.1)` tới `(2.9,-0.1)` khi đóng hoặc `(2.7,-1)` khi mở. Nhãn `on`/`off` tại `(2,0.8)`. |
+| `diode` | `strokeSvg(g, DIODE_STROKE_SVG)` (dây `0…1.5`, `2.5…4` và vạch cathode `x=2.5`) kết hợp `fillSvg(g, DIODE_FILL_SVG)` (tam giác đặc đáy `x=1.5, y=±0.6`, đỉnh `(2.5,0)`). |
+| `drawLed` (`led`) | Khi $I>10^{-3}$ A vẽ quầng tâm `(2,0)` bán kính 1, alpha $0.35+0.65\min(1,I/0.01)$. Gọi `diode` rồi vẽ hai tia từ `(2,-0.7),(2.5,-0.5)` với vector $(0.6l,-l)$, `l=0.9` khi sáng, `0.5` khi tắt. `NaN` không bật đèn. |
+| `ledColor` | `green`→LIMEGREEN, `yellow`→GOLD, `blue`→DODGERBLUE, `white`→LIGHTGRAY, còn lại kể cả null→RED. |
+| `opamp` | `strokeSvg(g, OPAMP_SVG)`: tam giác `(0.6,-2),(0.6,2),(3.6,0)`, input `+` ở `(0,-1)`, `−` ở `(0,1)`, output `(4,0)` và ký hiệu `+`/`−` bên trong. |
+| `drawAmmeter`, `drawProbe` | Ammeter gọi `sourceCircle` với chữ `A` ở tâm. Probe đi chéo tới `(0.8,-0.8)`, vòng tâm `(1.3,-1.3)` bán kính `0.6`, chữ `V`. |
+| `and` | `strokeSvg(g, AND_SVG)`: hai input `y=±1`, cạnh trái `x=1`, biên `y=±1.5`, cung SVG `A1.5,1.5 0 0,1` tạo đầu tròn đến `x=3.5`, output `x=4`. |
+| `or`, `xor` | `strokeSvg(g, OR_SVG)` / `XOR_SVG`: hai input kéo tới `x=1.18`, ba đường cong `Q` qua các điểm điều khiển `(1.6,0)`, `(2.8,1.5)`, `(2.8,-1.5)`, đỉnh `(3.5,0)`, output `x=4`. `XOR_SVG` nối thêm cung `"M0.6,-1.5 Q1.2,0 0.6,1.5"`. |
+| `buffer`, `not` | `strokeSvg(g, BUFFER_SVG)` / `NOT_SVG`: tam giác `(1,±1)` tới `(3.2,0)`. `NOT_SVG` thêm vòng tròn bằng hai cung SVG bán kính `0.2` từ `(3.2,0)` đến `(3.6,0)` rồi dây ra tới `4`; `BUFFER_SVG` đi thẳng từ `3.2` đến `4`. |
+| `drawLogicSwitch`, `drawClock` | Hộp bo góc `2×2` tại `(-1,-1)`, output `(2,0)`. Logic switch lấy `switchOn` hoặc property `on`, HIGH tô xanh alpha `0.25`, nhãn `1`/`0`. Clock vẽ `strokeSvg(g, CLOCK_WAVE_SVG)` cho dây dẫn và sóng vuông tại `x=-0.6, 0, 0.6`, `y=±0.4`. |
+| `drawLamp` (`lamp`) | Dây tới `x=0.5`, vòng tâm `(1.5,0)` bán kính 1. Chỉ HIGH tô `LAMP_ON` và thêm 8 tia góc $k\pi/4$, bán kính `1.15→1.45`. Có logic thì ghi cả ký tự `X` hoặc `Z`. |
+| `box` cho `dff`, `jkff` | Hộp từ `x=1` tới `4`, `y` theo bounds. Chân `x=0` đi sang cạnh trái, còn lại tới phải. Nhãn `x=1.6` hoặc `3.4`. `CLK` thay bằng dấu tam giác sâu `0.35` cao `0.6`. Tên `D FF` hoặc `JK FF` tại `(2.5, bottom-0.5)`. |
 
 `label` bỏ chuỗi null/rỗng. Dùng transform hiện tại T để lấy tâm pixel $T(x,y)$ và hệ số $s=\sqrt{T_{xx}^2+T_{yx}^2}$. Save, đặt Affine đơn vị, font System NORMAL max(7,size·s), căn giữa hai trục, vẽ rồi restore. Tâm nhãn quay cùng hình nhưng chữ luôn đứng. Nếu vẽ chữ trực tiếp trong draw, chữ sẽ quay theo linh kiện.
 
-`caption` với voltage-probe và ammeter nối ID với giá trị V hoặc A đã format. Thiếu mainValue chỉ trả ID. CHOICE nối nguyên chuỗi thuộc tính. Còn lại strip giá trị và chỉ gắn unit sát phía sau nếu unit khác rỗng, giá trị khác null và !Values.hasUnit(v). Không lấy defaultValue thay khóa bị thiếu ở đây. Giá trị null số tạo ID kèm khoảng trắng, CHOICE thiếu có thể hiện chữ null. Việc xác định đơn vị dùng cú pháp, không đối chiếu thứ nguyên.
+`caption` với voltage-probe và ammeter nối ID với giá trị V hoặc A đã format. Thiếu mainValue chỉ trả ID. Với các linh kiện còn lại, `caption` lấy giá trị qua `c.properties().getOrDefault(def.mainValue(), p.defaultValue())` nên khóa bị thiếu tự động dùng `defaultValue`. `CHOICE` nối nguyên chuỗi thuộc tính. Còn lại strip giá trị và chỉ gắn unit sát phía sau nếu unit khác rỗng, giá trị khác null và `!Values.hasUnit(v)`. Việc xác định đơn vị dùng cú pháp, không đối chiếu thứ nguyên.
 
 ### Các tệp bố cục FXML (`app/src/main/resources/circuitsim/app/*.fxml`)
 
@@ -535,7 +547,7 @@ Stylesheet được gắn qua `stylesheets="@app.css"` ngay trên nút gốc c�
 
 ## 5. Trường hợp biên, lỗi và kiểm thử
 
-Chạy `./gradlew :app:test`. Hai lớp dưới không tạo Stage, không phát sự kiện chuột thật và không chạy timer.
+Chạy `./gradlew :app:test`. Ba lớp dưới không tạo Stage, không phát sự kiện chuột thật và không chạy timer.
 
 ### `app/src/test/java/circuitsim/app/DocumentTest.java`
 
@@ -565,7 +577,17 @@ Chạy `./gradlew :app:test`. Hai lớp dưới không tạo Stage, không phát
 | resistor | 4.7k | `R1 4.7kΩ` | chỉ có kilo |
 | capacitor | 10f | `C1 10fF` | f đơn lẻ được parse thành femto |
 
-**Kiểm tra thủ công bổ sung, chưa được ba test trên xác nhận**
+### `app/src/test/java/circuitsim/app/SimulationControllerTest.java`
+
+- L21 · `final class SimulationControllerTest`
+- L22 · `private static Circuit simpleDivider()`
+- L34 · `void runPauseTickAndResetTransitionsWork()`
+- L61 · `void emptyCircuitStaysStoppedWithErrorProblems()`
+- L73 · `void stopsAtConfiguredStopTime()`
+
+`simpleDivider` dựng mạch gồm `dc-voltage`, `resistor`, `ground` nối vòng kín (đường dây vòng qua `(0,-4)→(10,-4)` và `(4,4)→(20,4)` để không chập chân). Ba test kiểm vòng chuyển trạng thái `RUNNING → PAUSED → STOPPED` sau `run`/`tick`/`pause`/`reset`, mạch rỗng giữ `STOPPED` kèm `Problem` lỗi, và mô phỏng tự dừng (`PAUSED`) khi chạm `stopTime`.
+
+**Kiểm tra thủ công bổ sung, chưa được các test trên xác nhận**
 
 | Thao tác | Dấu hiệu cần quan sát |
 |---|---|

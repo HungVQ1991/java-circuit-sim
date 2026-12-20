@@ -29,7 +29,7 @@ Other tasks:
 
 1. If it needs new behaviour, subclass `AnalogElement` or `DigitalElement` in `engine` (the solver does not change).
 2. Register a `PartDef` in `core/.../parts/Parts.java`: pins, properties with validation, and how to build engine elements.
-3. Draw its symbol in `app/.../Symbols.java`.
+3. Register its symbol renderer in `app/.../Symbols.java` (`RENDERERS`, using SVG path constants for static geometry or a dedicated draw method for dynamic state).
 
 ## What is implemented
 

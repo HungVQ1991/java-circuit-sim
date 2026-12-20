@@ -103,28 +103,25 @@ Constructor giữ name, clone hai mảng net, cấp scheduled và driven theo s�
 - L26 · `private final PriorityQueue<Event> queue = new PriorityQueue<>()`
 - L27 · `private double time`
 - L28 · `private long seq`
-- L29 · `private boolean needsInit`
-- L30 · `private boolean zeroDelayMode`
-- L32 · `public DigitalSimulator(int netCount)`
-- L38 · `public int netCount()`
-- L40 · `public void add(DigitalElement e)`
-- L47 · `public void reset()`
-- L63 · `public double time()`
-- L65 · `public Logic value(int net)`
-- L67 · `public double nextEventTime()`
-- L71 · `void schedule(DigitalElement e, int output, Logic v, double delay)`
-- L80 · `public void wakeAt(DigitalElement e, double t)`
-- L88 · `public void poke(DigitalElement e)`
-- L90 · `public void settleOperatingPoint() throws SimulationException`
-- L99 · `public void runUntil(double t) throws SimulationException`
-- L115 · `private void drainDeltaCyclesAt(double now, boolean initializing) throws SimulationException`
-- L128 · `private void deltaCycle(boolean initializing)`
+- L29 · `private boolean needsInit = true`
+- L31 · `public DigitalSimulator(int netCount)`
+- L37 · `public void add(DigitalElement e)`
+- L50 · `public void reset()`
+- L65 · `public double time()`
+- L67 · `public Logic value(int net)`
+- L69 · `public double nextEventTime()`
+- L73 · `void schedule(DigitalElement e, int output, Logic v, double delay)`
+- L81 · `public void wakeAt(DigitalElement e, double t)`
+- L89 · `public void poke(DigitalElement e)`
+- L91 · `public void runUntil(double t) throws SimulationException`
+- L110 · `private void drainDeltaCyclesAt(double now, boolean initializing) throws SimulationException`
+- L123 · `private void deltaCycle(boolean initializing)`
 
-Constructor cấp netCount ô Z và từng danh sách rỗng. `netCount` là độ dài mảng. `add` append element rồi add Driver cho mọi output có net ≥0. Không kiểm tra trùng, không tự gọi start. Net dương vượt biên làm lỗi sau khi elements đã thay đổi. `value` truy cập thẳng, `time` đọc đồng hồ, `nextEventTime` peek thời gian nhỏ nhất hoặc dương vô cực.
+Constructor cấp netCount ô Z và từng danh sách rỗng. `add` append element rồi add Driver cho mọi output có net ≥0. Không kiểm tra trùng, không tự gọi start. Net dương vượt biên làm lỗi sau khi elements đã thay đổi. `value` truy cập thẳng, `time` đọc đồng hồ, `nextEventTime` peek thời gian nhỏ nhất hoặc dương vô cực.
 
 **Khởi tạo hai pha**
 
-1. `reset` đưa time và seq về 0, needsInit=true, zeroDelayMode=false, xóa queue và fill Z. Với từng element gọi clearOutputs rồi reset. Sau khi tất cả đã reset mới start các phần tử không tổ hợp. Giá trị yêu cầu lúc này có thể đang chờ ngay tại 0.
+1. `reset` đưa time và seq về 0, needsInit=true, xóa queue và fill Z. Với từng element gọi clearOutputs rồi reset. Sau khi tất cả đã reset mới start các phần tử không tổ hợp. Giá trị yêu cầu lúc này có thể đang chờ ngay tại 0.
 2. `runUntil` lần đầu tắt needsInit và gọi `drainDeltaCyclesAt(time,true)` để nguồn và FF định mức. Lúc này các cổng tổ hợp không được evaluate qua nhánh anyChanged. Sau đó start toàn bộ cổng tổ hợp đúng một lượt. Chúng có thể thấy Z ở các tầng chưa lan truyền. Những sự kiện mới đi qua vòng xử lý thường.
 
 **Thứ tự và hủy sự kiện.** `Event.compareTo` dùng Double.compare(time, o.time) rồi Long.compare(seq, o.seq) theo hợp đồng `Comparable<Event>` của Event, số seq tăng trước khi chèn. Không gom gần đúng theo epsilon. `schedule` thực hiện theo đúng thứ tự sau:
@@ -132,13 +129,13 @@ Constructor cấp netCount ô Z và từng danh sách rỗng. `netCount` là đ�
 1. Nếu yêu cầu giống scheduled thì trả ngay, giữ nguyên hạn cũ.
 2. Ghi yêu cầu mới, xóa bằng removeIf tất cả event có đúng cùng instance và output. Không xóa wake.
 3. Nếu mức mới đã bằng driven thì dừng. Đây là cơ chế lọc xung ngắn theo trễ quán tính.
-4. Chèn event tại $t+d$, với $d=0$ khi zeroDelayMode, ngược lại dùng delay đã truyền. Không sửa driven tại đây.
+4. Chèn event tại `time + delay`. Không sửa driven tại đây.
 
 Ví dụ BUFFER đã lái LOW, delay 10 ns. Yêu cầu HIGH lúc 20 ns tạo event 30 ns. Trở về LOW lúc 25 ns xóa event đó, driven vốn LOW nên không cần chèn gì. Nếu chỉ gọi setDelay lúc 25 ns rồi lặp yêu cầu HIGH thì mốc 30 ns vẫn giữ. Tại biên đúng 30 ns, kết quả phụ thuộc lô nào đã được poll.
 
-`wakeAt` yêu cầu t hữu hạn và t≥time, xóa wake cũ của cùng instance trước khi enqueue. Mỗi element chỉ có một lịch wake. `poke` gọi evaluate đồng bộ, không tự drain. `settleOperatingPoint` bật zeroDelayMode trong try, chạy đến time hiện tại rồi tắt trong finally. Nó chỉ tác động các lần schedule mới, không kéo những event tương lai đã xếp về hiện tại và không buộc toàn bộ cổng tính lại.
+`wakeAt` yêu cầu t hữu hạn và t≥time, xóa wake cũ của cùng instance trước khi enqueue. Mỗi element chỉ có một lịch wake. `poke` gọi evaluate đồng bộ, không tự drain.
 
-**Từ một timestamp đến điểm ổn định.** Sau khởi tạo, `runUntil(t)` lặp khi peek.time ≤ t, lấy now từ queue, tăng time bằng max rồi drain tại now với initializing=false. Cuối cùng time=max(time,t), kể cả khi queue rỗng. Mục tiêu quá khứ không tua ngược. API không kiểm tra trực tiếp t hữu hạn, NaN có thể làm hỏng time và vô cực có thể khiến clock chạy mãi.
+**Từ một timestamp đến điểm ổn định.** `runUntil(t)` kiểm tra `Double.isFinite(t)` và ném `IllegalArgumentException` nếu không hữu hạn. Sau khởi tạo, lặp khi peek.time ≤ t, lấy now từ queue, tăng time bằng max rồi drain tại now với initializing=false. Cuối cùng time=max(time,t), kể cả khi queue rỗng. Mục tiêu quá khứ không tua ngược.
 
 `drainDeltaCyclesAt` đặt cycles=0 cho mỗi lần gọi. Mỗi vòng còn sự kiện ≤now tăng biến đếm **trước** khi chạy. `MAX_DELTA_CYCLES = 1000` cho phép 1000 lô. Lần 1001 ném SimulationException với culprit là tên element ở đầu queue. Giới hạn đếm lô, không đếm số event. Một chuỗi đủ sâu không có phản hồi cũng có thể vượt ngưỡng. Bộ đếm khởi tạo độc lập với pha thường tại cùng t.
 
@@ -255,10 +252,9 @@ q thay đổi trước driven. Hai cạnh lên cách nhau dưới delay có th�
 - L19 · `public DigitalSimulator digital()`
 - L21 · `public double time()`
 - L23 · `public void reset()`
-- L29 · `public void solveOperatingPoint() throws SimulationException`
-- L34 · `public void step(double dt) throws SimulationException`
+- L29 · `public void step(double dt) throws SimulationException`
 
-Constructor giữ hai solver nullable và reset ngay. `analog/digital` trả instance sống, `time` trả đồng hồ riêng. `reset` đặt 0 rồi reset analog và digital nếu có. `solveOperatingPoint` gọi settleOperatingPoint trước solveDc, không tự reset, không tiến thời gian. `step` bác dt không dương hoặc không hữu hạn. Nếu có analog, advance trước rồi đọc lại analog.time() kể cả khi đã chia nhỏ bước. Nếu chỉ có số hoặc cả hai null, cộng dt trực tiếp. Cuối cùng runUntil(time) nếu có digital.
+Constructor giữ hai solver nullable và reset ngay. `analog/digital` trả instance sống, `time` trả đồng hồ riêng. `reset` đặt 0 rồi reset analog và digital nếu có. `step` bác dt không dương hoặc không hữu hạn, đặt `nextTime = time + dt`. Nếu có analog, advance trước rồi đọc lại `analog.time()` kể cả khi đã chia nhỏ bước. Cuối cùng `runUntil(nextTime)` nếu có digital, rồi mới cập nhật `time = nextTime` sau khi cả hai phần đều thành công.
 
 Không có rollback chung. Nếu analog ném lỗi sau một phần bước, đồng hồ Simulator chưa cập nhật. Nếu digital lỗi, đồng hồ Simulator đã tăng và digital có thể mới đi được một phần. Reset hoặc tạo phiên mới trước khi tiếp tục sau lỗi.
 
@@ -269,7 +265,7 @@ Không có rollback chung. Nếu analog ném lỗi sau một phần bước, đ�
 - `CompiledCircuit.toggle` gọi Binding của logic-switch, sau đó runUntil tại giờ hiện hành. Việc này đủ đổi dây trực tiếp. Cổng có delay phía sau chờ các bước tương lai. `snapshot` lấy value theo ánh xạ digitalNet, không lấy output của riêng nguồn.
 - `SimulationController.tick` có thể gọi nhiều step trước một lần chụp. Nếu dt lớn hơn chu kỳ clock, DigitalSimulator vẫn xử lý các cạnh ở giữa. UI chỉ thấy mẫu cuối. `SimulationException.getMessage()`, `hint()` và `culprit()` chuyển thành Problem. Một lỗi IllegalArgumentException cấu hình không đi theo cùng nhánh.
 
-**Truy vết mẫu.** Nguồn LOW → NOT 10 ns → BUFFER 10 ns. Sau reset, hai net cổng Z. Tại 0 sau pha nguồn, NOT yêu cầu HIGH và BUFFER đọc Z yêu cầu X. Tại 10 ns cả HIGH và X được áp dụng trước khi evaluate. BUFFER yêu cầu HIGH tại 20 ns. Tại 20 ns hai net đều HIGH. Nếu gọi settleOperatingPoint ngay sau reset, các lô này cùng nằm tại 0. Không suy ra mọi tầng đều tránh được X thoáng qua.
+**Truy vết mẫu.** Nguồn LOW → NOT 10 ns → BUFFER 10 ns. Sau reset, hai net cổng Z. Tại 0 sau pha nguồn, NOT yêu cầu HIGH và BUFFER đọc Z yêu cầu X. Tại 10 ns cả HIGH và X được áp dụng trước khi evaluate. BUFFER yêu cầu HIGH tại 20 ns. Tại 20 ns hai net đều HIGH. Không suy ra mọi tầng đều tránh được X thoáng qua.
 
 ## 5. Trường hợp biên, lỗi và kiểm thử
 

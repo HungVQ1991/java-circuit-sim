@@ -394,13 +394,12 @@ Với V đỉnh, kiểm tra mỗi đỉnh với tất cả các đoạn có th�
 - L41 · `public String netName(int net)`
 - L48 · `public boolean isAnalog(int net)`
 - L50 · `public void reset()`
-- L52 · `public void solveOperatingPoint() throws SimulationException`
 - L54 · `public void step() throws SimulationException`
 - L56 · `public boolean isToggleable(String componentId)`
 - L61 · `public void toggle(String componentId) throws SimulationException`
 - L68 · `public Snapshot snapshot()`
 
-Constructor nội bộ giữ nguyên mảng ánh xạ, con, settings và simulator, sao map bindings nông. Các getter trả chính các tham chiếu tương ứng. `time` ủy quyền simulator. `netName` lần lượt trả ground, Nn, logic net k (k là chỉ số số cộng 1) hoặc unconnected. `isAnalog` bao gồm ground. `reset` đặt lại Engine. `solveOperatingPoint` ổn định số rồi giải DC. `step` dùng đúng timeStep. App tự quyết định tốc độ và dừng.
+Constructor nội bộ giữ nguyên mảng ánh xạ, con, settings và simulator, sao map bindings nông. Các getter trả chính các tham chiếu tương ứng. `time` ủy quyền simulator. `netName` lần lượt trả ground, Nn, logic net k (k là chỉ số số cộng 1) hoặc unconnected. `isAnalog` bao gồm ground. `reset` đặt lại Engine. `step` dùng đúng timeStep. App tự quyết định tốc độ và dừng.
 
 `isToggleable` đòi binding tồn tại và cho phép. `toggle` bỏ qua ID không phù hợp. Sau khi đảo trạng thái, nếu tồn tại digital thì gọi runUntil ngay tại thời gian hiện hành, kể cả khi vừa đổi switch analog. Không giải lại analog ở đây. `snapshot` duyệt net hình học, ghi ground 0, node dương lấy voltage, miền khác NaN. Chỉ net số nhận Logic, còn lại null. Duyệt bindings để lấy dòng measured và cờ switch. Tạo hai map mới ở mỗi lần đọc.
 
