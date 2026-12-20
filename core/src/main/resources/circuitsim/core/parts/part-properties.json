@@ -1,0 +1,67 @@
+{
+  "resistor": [
+    { "key": "resistance", "label": "Resistance", "defaultValue": "1k", "unit": "Ω", "kind": "POSITIVE" }
+  ],
+  "capacitor": [
+    { "key": "capacitance", "label": "Capacitance", "defaultValue": "1u", "unit": "F", "kind": "POSITIVE" },
+    { "key": "initialVoltage", "label": "Initial voltage", "defaultValue": "0", "unit": "V", "kind": "NUMBER" }
+  ],
+  "inductor": [
+    { "key": "inductance", "label": "Inductance", "defaultValue": "1m", "unit": "H", "kind": "POSITIVE" },
+    { "key": "initialCurrent", "label": "Initial current", "defaultValue": "0", "unit": "A", "kind": "NUMBER" }
+  ],
+  "dc-voltage": [
+    { "key": "voltage", "label": "Voltage", "defaultValue": "5", "unit": "V", "kind": "NUMBER" }
+  ],
+  "ac-voltage": [
+    { "key": "amplitude", "label": "Amplitude", "defaultValue": "1", "unit": "V", "kind": "POSITIVE" },
+    { "key": "frequency", "label": "Frequency", "defaultValue": "1k", "unit": "Hz", "kind": "POSITIVE" },
+    { "key": "offset", "label": "DC offset", "defaultValue": "0", "unit": "V", "kind": "NUMBER" }
+  ],
+  "ground": [],
+  "switch": [
+    { "key": "closed", "label": "Closed at start", "defaultValue": "false", "kind": "BOOLEAN" }
+  ],
+  "diode": [
+    { "key": "is", "label": "Saturation current", "defaultValue": "10f", "unit": "A", "kind": "POSITIVE" },
+    { "key": "n", "label": "Emission coefficient", "defaultValue": "1", "kind": "POSITIVE" }
+  ],
+  "led": [
+    { "key": "color", "label": "Colour", "defaultValue": "red", "kind": "CHOICE", "choices": ["red", "green", "yellow", "blue", "white"] }
+  ],
+  "opamp": [
+    { "key": "gain", "label": "Open-loop gain", "defaultValue": "100k", "kind": "POSITIVE" },
+    { "key": "vPos", "label": "Positive rail", "defaultValue": "15", "unit": "V", "kind": "NUMBER" },
+    { "key": "vNeg", "label": "Negative rail", "defaultValue": "-15", "unit": "V", "kind": "NUMBER" }
+  ],
+  "ammeter": [],
+  "voltage-probe": [],
+  "and": [
+    { "key": "delay", "label": "Delay", "defaultValue": "10n", "unit": "s", "kind": "POSITIVE" }
+  ],
+  "or": [
+    { "key": "delay", "label": "Delay", "defaultValue": "10n", "unit": "s", "kind": "POSITIVE" }
+  ],
+  "xor": [
+    { "key": "delay", "label": "Delay", "defaultValue": "10n", "unit": "s", "kind": "POSITIVE" }
+  ],
+  "not": [
+    { "key": "delay", "label": "Delay", "defaultValue": "10n", "unit": "s", "kind": "POSITIVE" }
+  ],
+  "buffer": [
+    { "key": "delay", "label": "Delay", "defaultValue": "10n", "unit": "s", "kind": "POSITIVE" }
+  ],
+  "logic-switch": [
+    { "key": "on", "label": "On (1) at start", "defaultValue": "false", "kind": "BOOLEAN" }
+  ],
+  "clock": [
+    { "key": "frequency", "label": "Frequency", "defaultValue": "1", "unit": "Hz", "kind": "POSITIVE" }
+  ],
+  "lamp": [],
+  "dff": [
+    { "key": "delay", "label": "Delay", "defaultValue": "10n", "unit": "s", "kind": "POSITIVE" }
+  ],
+  "jkff": [
+    { "key": "delay", "label": "Delay", "defaultValue": "10n", "unit": "s", "kind": "POSITIVE" }
+  ]
+}

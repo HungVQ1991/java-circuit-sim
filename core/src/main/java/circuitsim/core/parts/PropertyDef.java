@@ -1,6 +1,7 @@
 package circuitsim.core.parts;
 
 import java.util.List;
+import java.util.Objects;
 
 public record PropertyDef(String key, String label, String defaultValue, String unit, Kind kind, List<String> choices) {
     public enum Kind {
@@ -11,23 +12,16 @@ public record PropertyDef(String key, String label, String defaultValue, String 
     }
 
     public PropertyDef {
-        choices = List.copyOf(choices);
-    }
-
-    static PropertyDef number(String key, String label, String def, String unit) {
-        return new PropertyDef(key, label, def, unit, Kind.NUMBER, List.of());
-    }
-
-    static PropertyDef positive(String key, String label, String def, String unit) {
-        return new PropertyDef(key, label, def, unit, Kind.POSITIVE, List.of());
-    }
-
-    static PropertyDef flag(String key, String label, boolean def) {
-        return new PropertyDef(key, label, Boolean.toString(def), "", Kind.BOOLEAN, List.of());
-    }
-
-    static PropertyDef choice(String key, String label, List<String> choices) {
-        return new PropertyDef(key, label, choices.getFirst(), "", Kind.CHOICE, choices);
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(label, "label");
+        Objects.requireNonNull(kind, "kind");
+        unit = unit == null ? "" : unit;
+        choices = choices == null ? List.of() : List.copyOf(choices);
+        if (kind == Kind.CHOICE) {
+            if (choices.isEmpty()) throw new IllegalArgumentException("Choices must not be empty for " + key);
+            if (defaultValue == null) defaultValue = choices.getFirst();
+        }
+        Objects.requireNonNull(defaultValue, "defaultValue");
     }
 
     public String validate(String text) {
